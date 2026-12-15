@@ -1,0 +1,82 @@
+name: Desplegar Web App en GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "web/**"
+      - "data/**"
+      - "scripts/preparar_datos_web.py"
+      - ".github/workflows/deploy-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Rust + target wasm32
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Instalar wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Compilar motor científico Rust/WASM (byc-core)
+        working-directory: web
+        run: wasm-pack build crates/byc-core --target web --release --out-dir ../../src/wasm
+
+      - name: Configurar Python + dependencias geoespaciales para COGs 30 m
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Preparar datos web y convertir paquetes Release 'mapbiomas' a COGs 30 m
+        run: |
+          pip install --quiet geopandas pyogrio pyproj rasterio pandas numpy
+          python scripts/preparar_datos_web.py --descargar-release
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Instalar dependencias y compilar frontend Vite
+        working-directory: web
+        env:
+          VITE_BASE_PATH: /byc-2026/
+        run: |
+          npm ci
+          mkdir -p public/sqljs
+          cp node_modules/sql.js/dist/sql-wasm.wasm public/sqljs/sql-wasm.wasm
+          npm run build
+
+      - name: Subir artefacto estático para GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Publicar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

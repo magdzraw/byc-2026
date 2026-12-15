@@ -1,8 +1,10 @@
 # Biodiversidad y Conservación Biológica (ByC 2026) — Evaluación Espacial UICN/RCE, Biodiversidad Local, Estructura Genética y Amenazas de Uso del Suelo
 
+[![Abrir Web App](https://img.shields.io/badge/Web_App-GitHub_Pages-0f766e?logo=github)](https://magdzraw.github.io/byc-2026/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/magdzraw/byc-2026/blob/main/notebooks/BYC_Dist_AOO_EOO.ipynb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Rust/WASM](https://img.shields.io/badge/Core-Rust%20%2F%20WASM-b7410e.svg)](web/crates/byc-core)
 
 Repositorio abierto con las herramientas computacionales desarrolladas para las actividades prácticas y ayudantías de la asignatura **Biodiversidad y Conservación Biológica (2026)**, impartida en la **Facultad de Ciencias Forestales de la Universidad de Concepción (Chile)**.
 
@@ -35,15 +37,32 @@ Diseñado para estudiantes sin experiencia previa en programación ni Google Ear
 
 ---
 
+## Aplicación Web Interactiva (`web/` — Rust/WebAssembly en el navegador)
+
+Además del cuaderno de Colab, el repositorio incluye una **aplicación web estática** desplegable gratuitamente en **GitHub Pages** (`https://magdzraw.github.io/byc-2026/`) que ejecuta el flujo científico completo directamente en el equipo del estudiante sin servidor ni instalación previa:
+
+* **Motor científico en Rust compilado a WebAssembly (`web/crates/byc-core`):** calcula EOO terrestre (LAEA), AOO optimizado, biodiversidad hexagonal (`Chao–Jost`), métricas zonales a $30\text{ m}$ y proyección UTM Chile en milisegundos.
+* **Inferencia Bayesiana Poblacional integrada (sin subir `Results.zip`):** permite cargar directamente planillas Excel de **GenAlEx (`.xlsx`, SSR o SNP-GBS)**, archivos de entrada **STRUCTURE (`.str`/`.txt`)** o `Results.zip` previos. Calcula diversidad genética ($N_a, N_e, H_o, H_e, uH_e, F_{IS}, F_{ST}$) y ejecuta el **muestreador de Gibbs bayesiano** (modelo *Admixture* + frecuencias alélicas correlacionadas de Falush et al., 2003) en paralelo sobre *Web Workers*, con modo rápido EM, método de Evanno ($\Delta K$), consenso CLUMPP y figura compuesta `a + b + c` (validado con correlación $r = 0{,}998$ en *Alerce* y $r = 0{,}972$ en *Lleuque* frente a `STRUCTURE 2.3.4`).
+* **Visor MapLibre GL + Cloud Optimized GeoTIFF (COG) 30 m:** consulta por rangos HTTP únicamente los píxeles necesarios de MapBiomas Col. 2.0 y Fuego Col. 1, genera las figuras editoriales **12A**, **12B** y el **mapa estático 12C** con contorno EOO en **SVG y PNG a 300 dpi**, y exporta un **GeoPackage `.gpkg`** válido para QGIS (`EPSG:32718`/`32719`) mediante `sql.js`.
+
+---
+
 ## Estructura del repositorio
 
 ```text
 byc-2026/
+├── .github/workflows/
+│   └── deploy-web.yml                                         # Compilación Rust/WASM + COGs 30 m y despliegue en GitHub Pages
+├── web/
+│   ├── crates/byc-core/                                       # Motor científico en Rust/WebAssembly + tests de validación
+│   ├── src/                                                   # Interfaz TypeScript + React + MapLibre GL + estudio SVG 300 dpi
+│   └── public/data/                                           # Cartografía simplificada de Chile, estadísticas Col. 2.0 y ejemplo Lleuque
 ├── notebooks/
 │   ├── BYC_Dist_AOO_EOO.ipynb                                 # Notebook principal para estudiantes (Colab / Jupyter, sin GEE)
 │   └── Preparar_Rasters_MapBiomas_GEE.ipynb                   # Notebook auxiliar docente para generar paquetes 30 m desde GEE
 ├── scripts/
-│   └── descargar_mapbiomas_gee.py                             # Script automatizado de descarga por tiles y unión en mosaico 30 m
+│   ├── descargar_mapbiomas_gee.py                             # Script automatizado de descarga por tiles y unión en mosaico 30 m
+│   └── preparar_datos_web.py                                  # Generación de capas web y Cloud Optimized GeoTIFFs (COG) 30 m
 ├── data/
 │   ├── Coordenadas_codigo.csv                                 # Localidades de referencia y códigos cortos (5 especies)
 │   ├── Results_lleuque.zip                                    # Ejemplo real de salidas de STRUCTURE (K = 1..8, 24 corridas)
@@ -80,6 +99,7 @@ byc-2026/
 * **Echeverría, C., Coomes, D., Salas, J., Rey-Benayas, J. M., Lara, A., & Newton, A. C. (2006).** Rapid deforestation and fragmentation of Chilean Temperate Forests. *Biological Conservation*, 130(4), 481–494. https://doi.org/10.1016/j.biocon.2006.01.017
 * **Evanno, G., Regnaut, S., & Goudet, J. (2005).** Detecting the number of clusters of individuals using the software STRUCTURE: a simulation study. *Molecular Ecology*, 14(8), 2611–2620. https://doi.org/10.1111/j.1365-294X.2005.02553.x
 * **Fahrig, L. (2003).** Effects of habitat fragmentation on biodiversity. *Annual Review of Ecology, Evolution, and Systematics*, 34, 487–515. https://doi.org/10.1146/annurev.ecolsys.34.011802.132419
+* **Falush, D., Stephens, M., & Pritchard, J. K. (2003).** Inference of population structure using multilocus genotype data: linked loci and correlated allele frequencies. *Genetics*, 164(4), 1567–1587. https://doi.org/10.1093/genetics/164.4.1567
 * **Heilmayr, R., Echeverría, C., & Lambin, É. F. (2020).** Impacts of Chilean forest subsidies on forest cover, carbon and biodiversity. *Nature Sustainability*, 3, 701–709. https://doi.org/10.1038/s41893-020-0547-0
 * **IUCN Standards and Petitions Committee (2024).** *Guidelines for Using the IUCN Red List Categories and Criteria*. Version 16.
 * **IUCN (2012).** *Guidelines for Application of IUCN Red List Criteria at Regional and National Levels*. Version 4.0.

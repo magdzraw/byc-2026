@@ -1,0 +1,613 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { Download, Play, Square, Upload, Zap } from 'lucide-react';
+import type {
+  ConsensusResult,
+  EooAooResult,
+  GeneticDiversitySummary,
+  GenotypeInput,
+  LocalityPoint,
+  McmcRunResult,
+  SpeciesKey,
+} from '../types/models';
+import { CLUSTER_PALETTE } from '../lib/speciesConfig';
+import { parseGenAlExWorkbook, parseStructureInputText, parseStructureResultsZip } from '../lib/parsers';
+import {
+  computeEvannoConsensusWasm,
+  computeGeneticDiversityWasm,
+  runFastEmWasm,
+  runParallelBayesianGrid,
+} from '../lib/workerPool';
+import { downloadCsv } from '../lib/exportUtils';
+import { FigureGeneticStructure } from './figures/FigureGeneticStructure';
+
+interface Props {
+  species: SpeciesKey;
+  localities: LocalityPoint[];
+  eooAoo: EooAooResult | null;
+  regionesGeo: any;
+  argentinaGeo: any;
+  consensus: ConsensusResult | null;
+  onConsensusChange: (c: ConsensusResult | null) => void;
+}
+
+export const BayesianPanel: React.FC<Props> = ({
+  species,
+  localities,
+  eooAoo,
+  regionesGeo,
+  argentinaGeo,
+  consensus,
+  onConsensusChange,
+}) => {
+  const [genotype, setGenotype] = useState<GenotypeInput | null>(null);
+  const [sourceLabel, setSourceLabel] = useState<string>('');
+  const [diversity, setDiversity] = useState<GeneticDiversitySummary | null>(null);
+  const [runs, setRuns] = useState<McmcRunResult[]>([]);
+  const [popNames, setPopNames] = useState<string[]>([]);
+  const [popIndices, setPopIndices] = useState<number[]>([]);
+  const [selectedK, setSelectedK] = useState<number>(0);
+
+  // Parámetros MCMC
+  const [kMin, setKMin] = useState<number>(1);
+  const [kMax, setKMax] = useState<number>(6);
+  const [nReps, setNReps] = useState<number>(3);
+  const [burnin, setBurnin] = useState<number>(2000);
+  const [mcmcReps, setMcmcReps] = useState<number>(3000);
+  const [correlatedFreqs, setCorrelatedFreqs] = useState<boolean>(true);
+  const [fastEmK, setFastEmK] = useState<number>(4);
+
+  const [running, setRunning] = useState<boolean>(false);
+  const [progress, setProgress] = useState<{ completed: number; total: number; workers: number; elapsedS: number } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showFstMatrix, setShowFstMatrix] = useState<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const getPopLats = (pNames: string[]) => {
+    const byCode = new Map(localities.map((l) => [l.codigo.toUpperCase(), l.lat]));
+    return pNames.map((n, i) => byCode.get(n.toUpperCase()) ?? localities[i]?.lat ?? -37 - i * 0.1);
+  };
+
+  const applyGenotype = async (ds: GenotypeInput, label: string) => {
+    setErrorMsg(null);
+    setGenotype(ds);
+    setSourceLabel(label);
+    setPopNames(ds.pop_names);
+    setPopIndices(ds.pop_indices);
+    setRuns([]);
+    onConsensusChange(null);
+    const div = await computeGeneticDiversityWasm(ds);
+    setDiversity(div);
+  };
+
+  const handleLoadExample = async () => {
+    try {
+      setErrorMsg(null);
+      const res = await fetch(`${import.meta.env.BASE_URL}data/ejemplos/genalex_lleuque.xlsx`);
+      if (!res.ok) throw new Error('No se encontró genalex_lleuque.xlsx en /data/ejemplos/.');
+      const buf = await res.arrayBuffer();
+      const ds = parseGenAlExWorkbook(buf);
+      await applyGenotype(ds, 'Ejemplo Lleuque (GenAlEx SSR — 240 ind., 15 loci)');
+    } catch (e: any) {
+      setErrorMsg(e?.message ?? String(e));
+    }
+  };
+
+  const handleFileUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    const lname = file.name.toLowerCase();
+    try {
+      const buf = await file.arrayBuffer();
+      if (lname.endsWith('.xlsx') || lname.endsWith('.xls')) {
+        const ds = parseGenAlExWorkbook(buf);
+        await applyGenotype(ds, `${file.name} (GenAlEx)`);
+      } else if (lname.endsWith('.zip')) {
+        const parsed = parseStructureResultsZip(buf);
+        const pNames = Array.from({ length: parsed.nPops }, (_, i) => localities[i]?.codigo ?? `P${i + 1}`);
+        setGenotype(null);
+        setDiversity(null);
+        setSourceLabel(`${file.name} (Salidas STRUCTURE 2.3.x — ${parsed.runs.length} corridas)`);
+        setRuns(parsed.runs);
+        setPopNames(pNames);
+        setPopIndices(parsed.popIndices);
+        const cons = await computeEvannoConsensusWasm(parsed.runs, pNames, parsed.popIndices, getPopLats(pNames), 0);
+        setSelectedK(cons.k);
+        onConsensusChange(cons);
+      } else {
+        const txt = new TextDecoder('utf-8').decode(buf);
+        const fallback = localities.map((l) => l.codigo);
+        const ds = parseStructureInputText(txt, fallback);
+        await applyGenotype(ds, `${file.name} (Entrada STRUCTURE)`);
+      }
+    } catch (e: any) {
+      setErrorMsg(e?.message ?? String(e));
+    } finally {
+      ev.target.value = '';
+    }
+  };
+
+  const handleRunFastEm = async () => {
+    if (!genotype) return;
+    setErrorMsg(null);
+    setRunning(true);
+    try {
+      const emRuns: McmcRunResult[] = [];
+      for (let k = Math.max(1, kMin); k <= Math.max(kMin + 1, kMax); k++) {
+        const r = await runFastEmWasm(genotype, k, 120, 42 + k * 97);
+        emRuns.push(r);
+      }
+      setRuns(emRuns);
+      const targetK = Math.min(kMax, Math.max(kMin, fastEmK));
+      const cons = await computeEvannoConsensusWasm(emRuns, popNames, popIndices, getPopLats(popNames), targetK);
+      setSelectedK(cons.k);
+      onConsensusChange(cons);
+    } catch (e: any) {
+      setErrorMsg(e?.message ?? String(e));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleRunMcmc = async () => {
+    if (!genotype) return;
+    setErrorMsg(null);
+    setRunning(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const t0 = performance.now();
+
+    try {
+      const allRuns = await runParallelBayesianGrid(
+        genotype,
+        {
+          kMin,
+          kMax: Math.max(kMin, kMax),
+          nReps,
+          burnin,
+          mcmcReps,
+          correlatedFreqs,
+          alphaInit: 1.0,
+          lambda: 1.0,
+        },
+        (p) => {
+          setProgress({
+            completed: p.completed,
+            total: p.total,
+            workers: p.workersUsed,
+            elapsedS: Math.round((performance.now() - t0) / 100) / 10,
+          });
+        },
+        ctrl.signal
+      );
+      setRuns(allRuns);
+      const cons = await computeEvannoConsensusWasm(allRuns, popNames, popIndices, getPopLats(popNames), 0);
+      setSelectedK(cons.k);
+      onConsensusChange(cons);
+    } catch (e: any) {
+      if (!ctrl.signal.aborted) setErrorMsg(e?.message ?? String(e));
+    } finally {
+      setRunning(false);
+      abortRef.current = null;
+    }
+  };
+
+  const handleChangeActiveK = async (newK: number) => {
+    setSelectedK(newK);
+    if (runs.length === 0) return;
+    const cons = await computeEvannoConsensusWasm(runs, popNames, popIndices, getPopLats(popNames), newK);
+    onConsensusChange(cons);
+  };
+
+  const availableKs = useMemo(() => {
+    const s = new Set(runs.map((r) => r.k));
+    return Array.from(s).sort((a, b) => a - b);
+  }, [runs]);
+
+  const bestTrace = useMemo(() => {
+    const activeRuns = runs.filter((r) => r.k === (consensus?.k ?? selectedK) && r.trace.length > 2);
+    if (activeRuns.length === 0) return null;
+    activeRuns.sort((a, b) => b.est_ln_prob_data - a.est_ln_prob_data);
+    return activeRuns[0].trace;
+  }, [runs, consensus, selectedK]);
+
+  return (
+    <div className="space-y-5">
+      {/* Cabecera de carga de datos moleculares */}
+      <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Motor Bayesiano de Estructura Poblacional (Rust / WebAssembly)
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5 max-w-3xl">
+              Ejecuta el modelo de mezcla bayesiano con frecuencias alélicas correlacionadas o independientes (Pritchard et al., 2000; Falush et al., 2003) directamente en el navegador mediante <em>Web Workers</em> paralelos. Acepta planillas Excel de <strong>GenAlEx (.xlsx)</strong> (SSR y SNP-GBS), archivos de entrada <strong>STRUCTURE (.txt / .str)</strong> o <code>Results.zip</code> ya corridos.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleLoadExample}
+              disabled={running}
+              className="px-3 py-1.5 text-xs font-medium text-[#0f766e] bg-[#0f766e]/10 border border-[#0f766e]/30 rounded hover:bg-[#0f766e]/15 disabled:opacity-50"
+            >
+              Cargar ejemplo Lleuque (GenAlEx)
+            </button>
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0f766e] rounded hover:bg-[#115e59] cursor-pointer">
+              <Upload className="w-3.5 h-3.5" />
+              Subir .xlsx / .str / .zip
+              <input type="file" accept=".xlsx,.xls,.txt,.str,.zip" onChange={handleFileUpload} className="hidden" />
+            </label>
+          </div>
+        </div>
+
+        {sourceLabel && (
+          <div className="mt-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded text-xs flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-slate-800">Archivo activo: <span className="font-mono text-[#0f766e]">{sourceLabel}</span></span>
+            {diversity && (
+              <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+                {diversity.n_ind} ind · {diversity.n_loci} loci ({diversity.marker_type}) · {diversity.n_pops} poblaciones · Faltantes: {diversity.missing_pct.toFixed(1)}%
+              </span>
+            )}
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="mt-3 px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Controles del algoritmo bayesiano */}
+        {genotype && (
+          <div className="mt-4 pt-4 border-t border-slate-200 space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+              <label className="block">
+                <span className="text-slate-600 font-medium">K mínimo</span>
+                <input
+                  type="number" min={1} max={10} value={kMin}
+                  onChange={(e) => setKMin(Math.max(1, Number(e.target.value)))}
+                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-600 font-medium">K máximo</span>
+                <input
+                  type="number" min={2} max={10} value={kMax}
+                  onChange={(e) => setKMax(Math.max(kMin, Math.min(10, Number(e.target.value))))}
+                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-600 font-medium">Réplicas / K</span>
+                <input
+                  type="number" min={1} max={10} value={nReps}
+                  onChange={(e) => setNReps(Math.max(1, Math.min(10, Number(e.target.value))))}
+                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-600 font-medium">Burn-in MCMC</span>
+                <input
+                  type="number" min={500} max={20000} step={500} value={burnin}
+                  onChange={(e) => setBurnin(Math.max(200, Number(e.target.value)))}
+                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-600 font-medium">Iteraciones MCMC</span>
+                <input
+                  type="number" min={500} max={30000} step={500} value={mcmcReps}
+                  onChange={(e) => setMcmcReps(Math.max(200, Number(e.target.value)))}
+                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-600 font-medium">Modelo alélico</span>
+                <select
+                  value={correlatedFreqs ? 'corr' : 'indep'}
+                  onChange={(e) => setCorrelatedFreqs(e.target.value === 'corr')}
+                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded text-xs bg-white"
+                >
+                  <option value="corr">Correlacionado (Falush 2003)</option>
+                  <option value="indep">Independiente (Pritchard 2000)</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                onClick={handleRunMcmc}
+                disabled={running}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0f766e] rounded hover:bg-[#115e59] disabled:opacity-50"
+              >
+                <Play className="w-3.5 h-3.5" />
+                Ejecutar MCMC Bayesiano ({(kMax - kMin + 1) * nReps} corridas en paralelo)
+              </button>
+
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  onClick={handleRunFastEm}
+                  disabled={running}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-600" />
+                  Vista rápida EM (K = {fastEmK})
+                </button>
+                <input
+                  type="number" min={2} max={10} value={fastEmK}
+                  onChange={(e) => setFastEmK(Math.max(2, Math.min(10, Number(e.target.value))))}
+                  className="w-14 px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                  title="Valor de K para vista rápida EM"
+                />
+              </div>
+
+              {running && (
+                <button
+                  onClick={() => abortRef.current?.abort()}
+                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded hover:bg-red-100"
+                >
+                  <Square className="w-3 h-3" /> Cancelar
+                </button>
+              )}
+            </div>
+
+            {progress && (running || progress.completed > 0) && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] font-mono text-slate-600">
+                  <span>
+                    {running ? 'Muestreando cadenas MCMC en Rust/WASM...' : 'Corrida MCMC completada'} ({progress.completed}/{progress.total} corridas · {progress.workers} Web Workers)
+                  </span>
+                  <span>{progress.elapsedS.toFixed(1)} s</span>
+                </div>
+                <div className="w-full h-2 bg-slate-200 rounded overflow-hidden">
+                  <div
+                    className="h-full bg-[#0f766e] transition-all duration-200"
+                    style={{ width: `${(progress.completed / Math.max(1, progress.total)) * 100}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Tabla de diversidad genética tipo GenAlEx */}
+      {diversity && (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Diversidad Genética Poblacional (Estándar GenAlEx)</h3>
+              <p className="text-xs text-slate-500 font-mono">
+                Media Na = {diversity.mean_na.toFixed(2)} · Ne = {diversity.mean_ne.toFixed(2)} · Ho = {diversity.mean_ho.toFixed(3)} · He = {diversity.mean_he.toFixed(3)} · Fis = {diversity.mean_fis.toFixed(3)} · Fst global = {diversity.global_fst.toFixed(3)}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setShowFstMatrix((v) => !v)}
+                className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+              >
+                {showFstMatrix ? 'Ocultar matriz Fst' : 'Ver matriz Fst pareado'}
+              </button>
+              <button
+                onClick={() => downloadCsv(diversity.populations as any, `diversidad_genetica_${species.toLowerCase()}.csv`)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+              >
+                <Download className="w-3.5 h-3.5" /> CSV
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="px-3 py-2">Población</th>
+                  <th className="px-3 py-2 text-right">N</th>
+                  <th className="px-3 py-2 text-right">Na</th>
+                  <th className="px-3 py-2 text-right">Ne</th>
+                  <th className="px-3 py-2 text-right">Ho</th>
+                  <th className="px-3 py-2 text-right">He</th>
+                  <th className="px-3 py-2 text-right">uHe</th>
+                  <th className="px-3 py-2 text-right">Fis</th>
+                  <th className="px-3 py-2 text-right">Alelos privados</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                {diversity.populations.map((p) => (
+                  <tr key={p.pop_name} className="hover:bg-slate-50">
+                    <td className="px-3 py-1.5 font-sans font-semibold text-slate-900">{p.pop_name}</td>
+                    <td className="px-3 py-1.5 text-right">{p.n_ind}</td>
+                    <td className="px-3 py-1.5 text-right">{p.na.toFixed(2)}</td>
+                    <td className="px-3 py-1.5 text-right">{p.ne.toFixed(2)}</td>
+                    <td className="px-3 py-1.5 text-right">{p.ho.toFixed(3)}</td>
+                    <td className="px-3 py-1.5 text-right">{p.he.toFixed(3)}</td>
+                    <td className="px-3 py-1.5 text-right">{p.uhe.toFixed(3)}</td>
+                    <td className="px-3 py-1.5 text-right">{p.fis.toFixed(3)}</td>
+                    <td className="px-3 py-1.5 text-right">{p.private_alleles}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {showFstMatrix && (
+            <div className="p-3 border-t border-slate-200 overflow-x-auto bg-slate-50/50">
+              <div className="text-xs font-semibold text-slate-700 mb-2">Matriz de diferenciación genética pareada (Fst)</div>
+              <table className="text-[11px] font-mono border-collapse">
+                <thead>
+                  <tr>
+                    <th className="p-1 text-left">Pop</th>
+                    {diversity.populations.map((p) => (
+                      <th key={p.pop_name} className="p-1 text-right font-semibold">{p.pop_name}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {diversity.populations.map((p, i) => (
+                    <tr key={p.pop_name}>
+                      <td className="p-1 font-semibold">{p.pop_name}</td>
+                      {diversity.pairwise_fst[i].map((v, j) => (
+                        <td
+                          key={j}
+                          className="p-1 text-right"
+                          style={{
+                            backgroundColor: i === j ? '#f1f5f9' : `rgba(15, 118, 110, ${Math.min(0.65, v * 1.4)})`,
+                            color: v > 0.32 ? '#ffffff' : '#0f172a',
+                          }}
+                        >
+                          {i === j ? '—' : v.toFixed(3)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Resultados del agrupamiento bayesiano + Evanno + Figura Compuesta */}
+      {consensus && (
+        <>
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Consenso Bayesiano (K = {consensus.k}) y Diagnóstico de Evanno
+                </h3>
+                <p className="text-xs text-slate-500 font-mono">
+                  K sugerido (Evanno ΔK): K = {consensus.suggested_k} · Réplicas alineadas (CLUMPP): {consensus.n_reps_used} · Similitud media: {consensus.clumpp_similarity.toFixed(4)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-slate-600">Seleccionar K activo:</span>
+                {availableKs.map((kv) => (
+                  <button
+                    key={kv}
+                    onClick={() => handleChangeActiveK(kv)}
+                    className={`px-2.5 py-1 text-xs font-mono rounded border ${
+                      consensus.k === kv
+                        ? 'bg-[#0f766e] text-white border-[#0f766e]'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    K={kv}{kv === consensus.suggested_k ? ' *' : ''}
+                  </button>
+                ))}
+                <button
+                  onClick={() => {
+                    const rows = consensus.populations.map((p) => {
+                      const base: Record<string, unknown> = {
+                        Poblacion: p.pop_name,
+                        n_ind: p.n_ind,
+                        Cluster_dom: `K${p.cluster_dom}`,
+                        Q_max: p.q_max,
+                        Entropia_Hq: p.entropy_q,
+                        Estado: p.estado_mezcla,
+                      };
+                      p.q.forEach((v, idx) => { base[`K${idx + 1}`] = v; });
+                      return base;
+                    });
+                    downloadCsv(rows, `ancestria_poblaciones_${species.toLowerCase()}_K${consensus.k}.csv`);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                >
+                  <Download className="w-3.5 h-3.5" /> CSV Q
+                </button>
+              </div>
+            </div>
+
+            {/* Traza de convergencia MCMC */}
+            {bestTrace && (
+              <div className="border border-slate-200 rounded p-2.5 bg-slate-50/50">
+                <div className="text-[11px] font-semibold text-slate-700 mb-1">
+                  Traza de convergencia log-verosimilitud ln P(D | Q, P) — mejor réplica (K = {consensus.k})
+                </div>
+                <svg viewBox="0 0 700 105" className="w-full h-24">
+                  {(() => {
+                    const xs = bestTrace.map((t) => t[0]);
+                    const ys = bestTrace.map((t) => t[1]);
+                    const x0 = Math.min(...xs), x1 = Math.max(...xs);
+                    const y0 = Math.min(...ys), y1 = Math.max(...ys);
+                    const px = (x: number) => 55 + ((x - x0) / Math.max(1, x1 - x0)) * 630;
+                    const py = (y: number) => 85 - ((y - y0) / Math.max(1, y1 - y0)) * 72;
+                    return (
+                      <>
+                        <line x1={55} y1={13} x2={55} y2={85} stroke="#94a3b8" strokeWidth={0.8} />
+                        <line x1={55} y1={85} x2={685} y2={85} stroke="#94a3b8" strokeWidth={0.8} />
+                        <polyline
+                          fill="none"
+                          stroke="#0f766e"
+                          strokeWidth={1.6}
+                          points={bestTrace.map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join(' ')}
+                        />
+                        <text x={50} y={18} textAnchor="end" fontSize={9} fill="#475569">{y1.toFixed(0)}</text>
+                        <text x={50} y={85} textAnchor="end" fontSize={9} fill="#475569">{y0.toFixed(0)}</text>
+                        <text x={370} y={100} textAnchor="middle" fontSize={9} fill="#475569">Iteración ({x0} → {x1})</text>
+                      </>
+                    );
+                  })()}
+                </svg>
+              </div>
+            )}
+
+            {/* Tabla de Q poblacional */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                    <th className="px-3 py-2">Localidad</th>
+                    <th className="px-3 py-2 text-right">n</th>
+                    {Array.from({ length: consensus.k }, (_, i) => (
+                      <th key={i} className="px-3 py-2 text-right">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ backgroundColor: CLUSTER_PALETTE[i] }} />
+                          K{i + 1}
+                        </span>
+                      </th>
+                    ))}
+                    <th className="px-3 py-2 text-right">Q_max</th>
+                    <th className="px-3 py-2 text-right">Entropía H_Q</th>
+                    <th className="px-3 py-2">Clasificación</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                  {consensus.populations.map((p) => (
+                    <tr key={p.pop_name} className="hover:bg-slate-50">
+                      <td className="px-3 py-1.5 font-sans font-semibold text-slate-900">{p.pop_name}</td>
+                      <td className="px-3 py-1.5 text-right">{p.n_ind}</td>
+                      {p.q.map((v, cIdx) => (
+                        <td key={cIdx} className={`px-3 py-1.5 text-right ${cIdx + 1 === p.cluster_dom ? 'font-bold text-slate-900' : 'text-slate-500'}`}>
+                          {v.toFixed(3)}
+                        </td>
+                      ))}
+                      <td className="px-3 py-1.5 text-right">{p.q_max.toFixed(3)}</td>
+                      <td className="px-3 py-1.5 text-right">{p.entropy_q.toFixed(3)}</td>
+                      <td className="px-3 py-1.5 font-sans">
+                        <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${p.q_max >= 0.8 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+                          {p.estado_mezcla}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Figura Compuesta A + B + C */}
+          <FigureGeneticStructure
+            species={species}
+            consensus={consensus}
+            popIndices={popIndices}
+            localities={localities}
+            eooAoo={eooAoo}
+            regionesGeo={regionesGeo}
+            argentinaGeo={argentinaGeo}
+          />
+        </>
+      )}
+    </div>
+  );
+};
