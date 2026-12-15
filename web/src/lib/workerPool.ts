@@ -1,3 +1,5 @@
+import AnalysisWorker from '../workers/analysis.worker.ts?worker';
+import { executeWasmOperation } from './wasmOps';
 import type {
   BiodiversityResult,
   ConsensusResult,
@@ -10,19 +12,27 @@ import type {
 } from '../types/models';
 
 interface PendingTask {
+  type: string;
+  payload: Record<string, unknown>;
   resolve: (val: any) => void;
   reject: (err: Error) => void;
+}
+
+let workersUnsupported = false;
+
+async function runDirectWasm<T>(type: string, payload: Record<string, unknown>): Promise<T> {
+  const { result } = await executeWasmOperation(type, payload);
+  return result as T;
 }
 
 class WasmWorkerClient {
   private worker: Worker;
   private nextId = 1;
   private pending = new Map<number, PendingTask>();
+  private broken = false;
 
-  constructor() {
-    this.worker = new Worker(new URL('../workers/analysis.worker.ts', import.meta.url), {
-      type: 'module',
-    });
+  constructor(private onFatal?: () => void) {
+    this.worker = new AnalysisWorker();
     this.worker.onmessage = (ev: MessageEvent) => {
       const { id, ok, result, error } = ev.data;
       const task = this.pending.get(id);
@@ -32,23 +42,48 @@ class WasmWorkerClient {
       else task.reject(new Error(error || 'Error en Web Worker WASM'));
     };
     this.worker.onerror = (err) => {
-      for (const [, p] of this.pending) {
-        p.reject(new Error(err.message || 'Fallo crítico del Worker WASM'));
-      }
+      console.warn(
+        'Web Worker WASM no disponible en este navegador; cambiando automáticamente a ejecución directa WASM.',
+        err.message || err
+      );
+      this.broken = true;
+      workersUnsupported = true;
+      this.onFatal?.();
+      try {
+        this.worker.terminate();
+      } catch {}
+
+      const tasks = Array.from(this.pending.values());
       this.pending.clear();
+      for (const task of tasks) {
+        runDirectWasm(task.type, task.payload).then(task.resolve, task.reject);
+      }
     };
   }
 
   call<T>(type: string, payload: Record<string, unknown>, transfer: Transferable[] = []): Promise<T> {
+    if (this.broken || workersUnsupported) {
+      return runDirectWasm<T>(type, payload);
+    }
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ id, type, payload }, transfer);
+      this.pending.set(id, { type, payload, resolve, reject });
+      try {
+        this.worker.postMessage({ id, type, payload }, transfer);
+      } catch (err) {
+        this.pending.delete(id);
+        workersUnsupported = true;
+        this.broken = true;
+        this.onFatal?.();
+        runDirectWasm<T>(type, payload).then(resolve, reject);
+      }
     });
   }
 
   terminate() {
-    this.worker.terminate();
+    try {
+      this.worker.terminate();
+    } catch {}
     for (const [, p] of this.pending) {
       p.reject(new Error('Ejecución cancelada por el usuario'));
     }
@@ -57,17 +92,30 @@ class WasmWorkerClient {
 }
 
 let sharedWorker: WasmWorkerClient | null = null;
-function getMainWorker(): WasmWorkerClient {
-  if (!sharedWorker) sharedWorker = new WasmWorkerClient();
-  return sharedWorker;
+function callWasm<T>(type: string, payload: Record<string, unknown>, transfer: Transferable[] = []): Promise<T> {
+  if (workersUnsupported || typeof Worker === 'undefined') {
+    return runDirectWasm<T>(type, payload);
+  }
+  try {
+    if (!sharedWorker) {
+      sharedWorker = new WasmWorkerClient(() => {
+        sharedWorker = null;
+      });
+    }
+    return sharedWorker.call<T>(type, payload, transfer);
+  } catch {
+    workersUnsupported = true;
+    sharedWorker = null;
+    return runDirectWasm<T>(type, payload);
+  }
 }
 
 export function computeGeneticDiversityWasm(input: GenotypeInput): Promise<GeneticDiversitySummary> {
-  return getMainWorker().call('GENETIC_DIVERSITY', { input });
+  return callWasm('GENETIC_DIVERSITY', { input });
 }
 
 export function runFastEmWasm(input: GenotypeInput, k: number, maxIters = 120, seed = 42): Promise<McmcRunResult> {
-  return getMainWorker().call('RUN_FAST_EM', { input, k, maxIters, seed });
+  return callWasm('RUN_FAST_EM', { input, k, maxIters, seed });
 }
 
 export function computeEvannoConsensusWasm(
@@ -77,7 +125,7 @@ export function computeEvannoConsensusWasm(
   popLats: number[],
   selectedK = 0
 ): Promise<ConsensusResult> {
-  return getMainWorker().call('EVANNO_CONSENSUS', {
+  return callWasm('EVANNO_CONSENSUS', {
     runs,
     popNames,
     popIndices,
@@ -92,7 +140,7 @@ export function computeEooAooWasm(
   aooSteps = 10,
   litGridM = 0
 ): Promise<EooAooResult> {
-  return getMainWorker().call('COMPUTE_EOO_AOO', {
+  return callWasm('COMPUTE_EOO_AOO', {
     points,
     landMaskGeojson,
     aooSteps,
@@ -107,7 +155,7 @@ export function computeBiodiversityWasm(
   bufferM = 7500,
   nMinReliable = 15
 ): Promise<BiodiversityResult> {
-  return getMainWorker().call('COMPUTE_BIODIVERSITY', {
+  return callWasm('COMPUTE_BIODIVERSITY', {
     focalPoints,
     flora,
     hexRadiusM,
@@ -131,7 +179,7 @@ export function analyzeBufferRasterWasm(payload: {
   radiusM: number;
   dtYears: number;
 }): Promise<any> {
-  return getMainWorker().call('ANALYZE_BUFFER_RASTER', payload);
+  return callWasm('ANALYZE_BUFFER_RASTER', payload);
 }
 
 export function renderMapBiomasRgbaWasm(
@@ -140,7 +188,7 @@ export function renderMapBiomasRgbaWasm(
   fuegoFreq: Uint8Array | undefined,
   mode: 0 | 1
 ): Promise<Uint8Array> {
-  return getMainWorker().call('RENDER_MAPBIOMAS_RGBA', {
+  return callWasm('RENDER_MAPBIOMAS_RGBA', {
     lulcIni,
     lulcFin,
     fuegoFreq,
@@ -149,7 +197,7 @@ export function renderMapBiomasRgbaWasm(
 }
 
 export function projectUtmSouthWasm(coords: Float64Array, zone: 18 | 19): Promise<Float64Array> {
-  return getMainWorker().call('PROJECT_UTM', { coords, zone });
+  return callWasm('PROJECT_UTM', { coords, zone });
 }
 
 export interface ParallelMcmcProgress {
@@ -160,7 +208,8 @@ export interface ParallelMcmcProgress {
 }
 
 /**
- * Ejecuta una grilla completa K = kMin..kMax × nReps en paralelo sobre un pool de Web Workers Rust/WASM.
+ * Ejecuta una grilla completa K = kMin..kMax × nReps en paralelo sobre un pool de Web Workers Rust/WASM
+ * (con respaldo automático en hilo principal si el navegador bloquea Module Workers).
  */
 export async function runParallelBayesianGrid(
   input: GenotypeInput,
@@ -196,6 +245,22 @@ export async function runParallelBayesianGrid(
     }
   }
 
+  const results: McmcRunResult[] = [];
+  let completed = 0;
+
+  if (workersUnsupported || typeof Worker === 'undefined') {
+    onProgress?.({ completed: 0, total: jobs.length, workersUsed: 1 });
+    for (const cfg of jobs) {
+      if (abortSignal?.aborted) throw new Error('Corrida bayesiana cancelada.');
+      const res = await runDirectWasm<McmcRunResult>('RUN_MCMC', { input, config: cfg });
+      results.push(res);
+      completed++;
+      onProgress?.({ completed, total: jobs.length, lastRun: res, workersUsed: 1 });
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    return results;
+  }
+
   const hw = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
   const poolSize = Math.max(1, Math.min(hw, 8, jobs.length));
   const workers = Array.from({ length: poolSize }, () => new WasmWorkerClient());
@@ -207,9 +272,7 @@ export async function runParallelBayesianGrid(
   };
   abortSignal?.addEventListener('abort', onAbort, { once: true });
 
-  const results: McmcRunResult[] = [];
   let nextJobIdx = 0;
-  let completed = 0;
 
   try {
     onProgress?.({ completed: 0, total: jobs.length, workersUsed: poolSize });
@@ -229,7 +292,7 @@ export async function runParallelBayesianGrid(
             completed,
             total: jobs.length,
             lastRun: res,
-            workersUsed: poolSize,
+            workersUsed: workersUnsupported ? 1 : poolSize,
           });
         }
       })

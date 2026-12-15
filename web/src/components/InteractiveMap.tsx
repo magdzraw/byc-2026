@@ -26,9 +26,9 @@ type BasemapMode = 'light' | 'topo' | 'satellite';
 
 const BASEMAPS: Record<BasemapMode, { label: string; tiles: string[]; attribution: string }> = {
   light: {
-    label: 'Claro (Carto)',
-    tiles: ['https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png'],
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    label: 'Claro (Esri)',
+    tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'],
+    attribution: 'Tiles &copy; Esri',
   },
   topo: {
     label: 'Topográfico (Esri)',
@@ -95,7 +95,7 @@ export const InteractiveMap: React.FC<Props> = ({
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const [mapReady, setMapReady] = useState(false);
 
-  const [basemap, setBasemap] = useState<BasemapMode>('light');
+  const [basemap, setBasemap] = useState<BasemapMode>('topo');
   const [showPanel, setShowPanel] = useState(true);
   const [layers, setLayers] = useState({
     eoo: true,
@@ -118,9 +118,9 @@ export const InteractiveMap: React.FC<Props> = ({
         sources: {
           basemap: {
             type: 'raster',
-            tiles: BASEMAPS.light.tiles,
+            tiles: BASEMAPS.topo.tiles,
             tileSize: 256,
-            attribution: BASEMAPS.light.attribution,
+            attribution: BASEMAPS.topo.attribution,
           },
         },
         layers: [{ id: 'basemap-layer', type: 'raster', source: 'basemap' }],
