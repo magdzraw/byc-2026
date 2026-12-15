@@ -1,4 +1,3 @@
-import initSqlJs from 'sql.js';
 import type {
   BiodiversityResult,
   ConsensusResult,
@@ -130,6 +129,8 @@ export async function buildQgisGeoPackage(params: {
   const utmInfo = WKT_UTM[zone];
   const srsId = utmInfo.epsg;
 
+  const sqlMod: any = await import('sql.js');
+  const initSqlJs = typeof sqlMod.default === 'function' ? sqlMod.default : sqlMod;
   const SQL = await initSqlJs({
     locateFile: (file: string) => `${import.meta.env.BASE_URL}sqljs/${file}`,
   });

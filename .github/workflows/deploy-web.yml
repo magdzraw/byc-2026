@@ -63,6 +63,7 @@ jobs:
           npm ci
           mkdir -p public/sqljs
           cp node_modules/sql.js/dist/sql-wasm.wasm public/sqljs/sql-wasm.wasm
+          cp node_modules/sql.js/dist/sql-wasm-browser.wasm public/sqljs/sql-wasm-browser.wasm
           npm run build
 
       - name: Subir artefacto estático para GitHub Pages
