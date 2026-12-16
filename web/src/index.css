@@ -9,7 +9,13 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    color: #14221e;
+    background-color: #f3f5f4;
+  }
+
+  .font-mono {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   .tabular-nums {
@@ -19,10 +25,10 @@
 
 .maplibregl-popup-content {
   padding: 10px 12px !important;
-  border-radius: 6px !important;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16) !important;
-  border: 1px solid #e2e8f0 !important;
-  font-family: 'Inter', -apple-system, sans-serif !important;
+  border-radius: 3px !important;
+  box-shadow: 0 2px 8px rgba(20, 34, 30, 0.12) !important;
+  border: 1px solid #c3cec9 !important;
+  font-family: 'IBM Plex Sans', -apple-system, sans-serif !important;
   font-size: 12px !important;
-  color: #0f172a !important;
+  color: #14221e !important;
 }

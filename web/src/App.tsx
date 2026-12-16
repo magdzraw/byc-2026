@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
-  ArrowRight,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -269,72 +268,58 @@ export default function App() {
     }
   };
 
-  const pctBajoUmbral =
-    mapbiomas && mapbiomas.localidades.length > 0
-      ? Math.round((mapbiomas.n_loc_bajo_umbral30 / mapbiomas.localidades.length) * 100)
-      : 0;
-
   return (
-    <div className="h-screen flex flex-col bg-[#f8fafc] text-[#0f172a] overflow-hidden">
-      {/* Barra superior unificada con pestañas integradas (Estudio Científico Split-View) */}
-      <header className="shrink-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-4 h-14 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+    <div className="h-screen flex flex-col bg-[#f3f5f4] text-[#14221e] overflow-hidden">
+      {/* Barra superior plana — Atlas Cartográfico */}
+      <header className="shrink-0 z-30 bg-white border-b border-[#d5ddd9] px-4 h-12 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => setSidebarOpen((s) => !s)}
-            className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 shrink-0"
-            title="Mostrar / ocultar parámetros"
+            className="p-1.5 rounded-[3px] border border-[#c3cec9] text-[#4a5d57] hover:bg-[#f3f5f4] shrink-0"
+            title="Mostrar u ocultar parámetros"
           >
-            <SlidersHorizontal className="w-4 h-4" />
+            <SlidersHorizontal className="w-3.5 h-3.5" />
           </button>
-          <div className="w-7 h-7 rounded-md bg-[#0f766e] text-white font-bold text-[11px] flex items-center justify-center shrink-0 tracking-tight">
-            BYC
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold tracking-tight text-slate-900 truncate">
-                BYC-2026 · Plataforma de Conservación
-              </h1>
-              <span className="hidden xl:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-[#0f766e]/10 text-[#0f766e] border border-[#0f766e]/25">
-                RUST/WASM
-              </span>
-            </div>
-            <p className="hidden xl:block text-[10.5px] text-slate-500 truncate">
-              Facultad de Ciencias Forestales, Universidad de Concepción
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="text-[13.5px] font-semibold tracking-tight text-[#14221e] shrink-0">
+              BYC-2026
+            </h1>
+            <span className="hidden sm:inline text-[#c3cec9]">|</span>
+            <span className="hidden sm:inline text-xs text-[#546660] truncate">
+              Conservación y Genética del Paisaje
+            </span>
           </div>
         </div>
 
-        {/* Pestañas integradas en el header */}
-        <nav className="hidden lg:flex items-center gap-0.5 bg-slate-100 p-1 rounded-lg border border-slate-200/80">
+        {/* Navegación horizontal con subrayado cartográfico */}
+        <nav className="hidden lg:flex items-center gap-5 h-full">
           {[
             { id: 'map' as TabKey, label: 'Mapa', icon: MapIcon },
-            { id: 'uicn' as TabKey, label: 'UICN / Flora', icon: Globe },
-            { id: 'genetics' as TabKey, label: 'Genética WASM', icon: Dna },
+            { id: 'uicn' as TabKey, label: 'UICN y Flora', icon: Globe },
+            { id: 'genetics' as TabKey, label: 'Genética Bayesiana', icon: Dna },
             { id: 'mapbiomas' as TabKey, label: 'MapBiomas', icon: Flame },
             { id: 'methods' as TabKey, label: 'Metodología', icon: BookOpen },
           ].map((t) => {
-            const Icon = t.icon;
             const active = activeTab === t.id;
             return (
               <button
                 key={t.id}
                 onClick={() => setActiveTab(t.id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`h-full inline-flex items-center text-[12.5px] border-b-2 transition-colors ${
                   active
-                    ? 'bg-white text-[#0f172a] font-semibold shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'border-[#265c4b] text-[#14221e] font-semibold'
+                    : 'border-transparent text-[#546660] hover:text-[#14221e]'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#0f766e]' : 'text-slate-500'}`} />
                 {t.label}
               </button>
             );
           })}
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-3 shrink-0">
           <span
-            className="hidden 2xl:inline-block text-[11px] font-mono text-slate-500 max-w-[200px] truncate"
+            className="hidden 2xl:inline-block text-[11px] font-mono text-[#546660] max-w-[200px] truncate"
             title={statusMsg}
           >
             {statusMsg}
@@ -342,34 +327,32 @@ export default function App() {
           <button
             onClick={handleExportGpkg}
             disabled={exportingGpkg || !eooAoo}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0f766e] rounded-md hover:bg-[#115e59] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#265c4b] rounded-[3px] hover:bg-[#1e4a3c] disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
-            {exportingGpkg ? 'Generando .gpkg...' : 'Exportar QGIS (.gpkg)'}
+            {exportingGpkg ? 'Generando...' : 'Exportar GeoPackage'}
           </button>
         </div>
       </header>
 
       {/* Navegación móvil/tablet */}
-      <div className="lg:hidden shrink-0 bg-white border-b border-slate-200 px-3 py-1.5 flex overflow-x-auto gap-1">
+      <div className="lg:hidden shrink-0 bg-white border-b border-[#d5ddd9] px-3 py-1.5 flex overflow-x-auto gap-1.5">
         {[
-          { id: 'map' as TabKey, label: 'Mapa', icon: MapIcon },
-          { id: 'uicn' as TabKey, label: 'UICN / Flora', icon: Globe },
-          { id: 'genetics' as TabKey, label: 'Genética WASM', icon: Dna },
-          { id: 'mapbiomas' as TabKey, label: 'MapBiomas', icon: Flame },
-          { id: 'methods' as TabKey, label: 'Metodología', icon: BookOpen },
+          { id: 'map' as TabKey, label: 'Mapa' },
+          { id: 'uicn' as TabKey, label: 'UICN y Flora' },
+          { id: 'genetics' as TabKey, label: 'Genética' },
+          { id: 'mapbiomas' as TabKey, label: 'MapBiomas' },
+          { id: 'methods' as TabKey, label: 'Metodología' },
         ].map((t) => {
-          const Icon = t.icon;
           const active = activeTab === t.id;
           return (
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded shrink-0 ${
-                active ? 'bg-[#0f766e] text-white' : 'text-slate-600 bg-slate-100'
+              className={`px-2.5 py-1 text-xs font-medium rounded-[3px] shrink-0 ${
+                active ? 'bg-[#265c4b] text-white' : 'text-[#4a5d57] bg-[#f3f5f4]'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
               {t.label}
             </button>
           );
@@ -377,12 +360,12 @@ export default function App() {
       </div>
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Panel lateral izquierdo compacto con acordeones colapsables */}
+        {/* Panel lateral izquierdo en piedra clara (#f3f5f4) con divisores de 1 px */}
         {sidebarOpen && (
-          <aside className="w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col min-h-0">
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+          <aside className="w-60 shrink-0 bg-[#f3f5f4] border-r border-[#d5ddd9] flex flex-col min-h-0">
+            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
               <div>
-                <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                <label className="block text-[11.5px] font-medium text-[#4a5d57] mb-1.5">
                   Especie focal
                 </label>
                 <select
@@ -394,7 +377,7 @@ export default function App() {
                     setConsensus(null);
                     runFullPipeline(sp, coordsCatalog[sp], null);
                   }}
-                  className="w-full px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-md bg-white text-slate-900"
+                  className="w-full px-2.5 py-1.5 text-xs font-medium border border-[#c3cec9] rounded-[2px] bg-white text-[#14221e]"
                 >
                   {(Object.keys(SPECIES_CATALOG) as SpeciesKey[]).map((k) => (
                     <option key={k} value={k}>
@@ -402,22 +385,22 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-                <div className="mt-1.5 text-[11px] text-slate-600 leading-snug">
-                  <span className="italic">{meta.nombreCientifico}</span> ·{' '}
-                  <span className="font-semibold text-slate-800">{meta.estadoRce}</span>
+                <div className="mt-1.5 text-[11.5px] text-[#546660] italic">
+                  {meta.nombreCientifico}
                 </div>
               </div>
 
               <div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="text-[11.5px] font-medium text-[#4a5d57] mb-1.5">Escala de evaluación</div>
+                <div className="grid grid-cols-2 border border-[#c3cec9] rounded-[2px] overflow-hidden">
                   {(['RCE_CHILE', 'UICN_GLOBAL'] as EvaluationScale[]).map((sc) => (
                     <button
                       key={sc}
                       onClick={() => setScale(sc)}
-                      className={`px-2 py-1.5 text-[11px] font-semibold rounded-md border ${
+                      className={`px-2 py-1.5 text-[11.5px] font-medium ${
                         scale === sc
-                          ? 'bg-[#0f766e] text-white border-[#0f766e]'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                          ? 'bg-[#265c4b] text-white'
+                          : 'bg-white text-[#4a5d57] hover:bg-[#e9eeec]'
                       }`}
                     >
                       {sc === 'RCE_CHILE' ? 'RCE Chile' : 'UICN Global'}
@@ -426,157 +409,156 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Acordeón 1: Parámetros espaciales */}
-              <div className="border border-slate-200 rounded-lg bg-slate-50/70 overflow-hidden">
+              {/* Sección 1: Parámetros espaciales */}
+              <div className="border-t border-[#d5ddd9] pt-3">
                 <button
                   onClick={() => setOpenSection(openSection === 'spatial' ? null : 'spatial')}
-                  className="w-full px-3 py-2 flex items-center justify-between text-left"
+                  className="w-full flex items-center justify-between text-left"
                 >
-                  <div>
-                    <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-700">
-                      Parámetros espaciales
-                    </div>
-                    {openSection !== 'spatial' && (
-                      <div className="text-[10px] font-mono text-slate-500 mt-0.5">
-                        Buffer {(bufferRadiusM / 1000).toFixed(1)} km · Hex {(hexRadiusM / 1000).toFixed(1)} km
-                      </div>
-                    )}
-                  </div>
+                  <span className="text-xs font-semibold text-[#14221e]">Parámetros espaciales</span>
                   {openSection === 'spatial' ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                    <ChevronDown className="w-3.5 h-3.5 text-[#546660]" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#546660]" />
                   )}
                 </button>
+                {openSection !== 'spatial' && (
+                  <div className="mt-1.5 space-y-1 text-[11.5px]">
+                    <div className="flex justify-between py-1 border-b border-[#dfe6e2]">
+                      <span className="text-[#546660]">Buffer paisaje</span>
+                      <span className="font-mono text-[#14221e]">{bufferRadiusM.toLocaleString('es-CL')} m</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-[#dfe6e2]">
+                      <span className="text-[#546660]">Radio hexágono</span>
+                      <span className="font-mono text-[#14221e]">{hexRadiusM.toLocaleString('es-CL')} m</span>
+                    </div>
+                  </div>
+                )}
                 {openSection === 'spatial' && (
-                  <div className="px-3 pb-3 pt-1 space-y-2 border-t border-slate-200/80 text-xs bg-white">
+                  <div className="mt-2.5 space-y-2 text-xs">
                     <label className="flex items-center justify-between">
-                      <span className="text-slate-600">Incertidumbre (m)</span>
+                      <span className="text-[#4a5d57]">Incertidumbre máx. (m)</span>
                       <input
                         type="number" min={100} max={20000} step={500} value={maxUncertaintyM}
                         onChange={(e) => setMaxUncertaintyM(Number(e.target.value))}
-                        className="w-18 px-1.5 py-1 border border-slate-300 rounded font-mono text-right text-[11px]"
+                        className="w-18 px-1.5 py-1 border border-[#c3cec9] rounded-[2px] bg-white font-mono text-right text-[11px]"
                       />
                     </label>
                     <label className="flex items-center justify-between">
-                      <span className="text-slate-600">Pasos grilla AOO</span>
+                      <span className="text-[#4a5d57]">Pasos grilla AOO</span>
                       <input
                         type="number" min={1} max={20} value={aooSteps}
                         onChange={(e) => setAooSteps(Number(e.target.value))}
-                        className="w-18 px-1.5 py-1 border border-slate-300 rounded font-mono text-right text-[11px]"
+                        className="w-18 px-1.5 py-1 border border-[#c3cec9] rounded-[2px] bg-white font-mono text-right text-[11px]"
                       />
                     </label>
                     <label className="flex items-center justify-between">
-                      <span className="text-slate-600">Buffer paisaje (m)</span>
+                      <span className="text-[#4a5d57]">Buffer paisaje (m)</span>
                       <input
                         type="number" min={1000} max={20000} step={500} value={bufferRadiusM}
                         onChange={(e) => setBufferRadiusM(Number(e.target.value))}
-                        className="w-18 px-1.5 py-1 border border-slate-300 rounded font-mono text-right text-[11px]"
+                        className="w-18 px-1.5 py-1 border border-[#c3cec9] rounded-[2px] bg-white font-mono text-right text-[11px]"
                       />
                     </label>
                     <label className="flex items-center justify-between">
-                      <span className="text-slate-600">Radio hexágono (m)</span>
+                      <span className="text-[#4a5d57]">Radio hexágono (m)</span>
                       <input
                         type="number" min={1000} max={10000} step={500} value={hexRadiusM}
                         onChange={(e) => setHexRadiusM(Number(e.target.value))}
-                        className="w-18 px-1.5 py-1 border border-slate-300 rounded font-mono text-right text-[11px]"
+                        className="w-18 px-1.5 py-1 border border-[#c3cec9] rounded-[2px] bg-white font-mono text-right text-[11px]"
                       />
                     </label>
                     <label className="flex items-center justify-between">
-                      <span className="text-slate-600">Tope flora GBIF</span>
+                      <span className="text-[#4a5d57]">Tope flora GBIF</span>
                       <input
                         type="number" min={150} max={6000} step={150} value={maxFloraRecords}
                         onChange={(e) => setMaxFloraRecords(Number(e.target.value))}
-                        className="w-18 px-1.5 py-1 border border-slate-300 rounded font-mono text-right text-[11px]"
+                        className="w-18 px-1.5 py-1 border border-[#c3cec9] rounded-[2px] bg-white font-mono text-right text-[11px]"
                       />
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer pt-1">
                       <input
                         type="checkbox" checked={includeCsvInUicn}
                         onChange={(e) => setIncludeCsvInUicn(e.target.checked)}
-                        className="rounded border-slate-300 text-[#0f766e]"
+                        className="rounded-[2px] border-[#c3cec9] text-[#265c4b]"
                       />
-                      <span className="text-[11px] text-slate-700">Incluir CSV en EOO/AOO</span>
+                      <span className="text-[11.5px] text-[#4a5d57]">Incluir CSV en EOO/AOO</span>
                     </label>
                   </div>
                 )}
               </div>
 
-              {/* Acordeón 2: MapBiomas 30 m (COG) */}
-              <div className="border border-slate-200 rounded-lg bg-slate-50/70 overflow-hidden">
+              {/* Sección 2: MapBiomas 30 m */}
+              <div className="border-t border-[#d5ddd9] pt-3">
                 <button
                   onClick={() => setOpenSection(openSection === 'mapbiomas' ? null : 'mapbiomas')}
-                  className="w-full px-3 py-2 flex items-center justify-between text-left"
+                  className="w-full flex items-center justify-between text-left"
                 >
                   <div>
-                    <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-700">
-                      MapBiomas 30 m (COG)
-                    </div>
-                    <div className="text-[10px] text-[#0f766e] mt-0.5">
-                      {useCog30m ? 'Activo · Fuego Col. 1' : 'Solo estadísticas comunales'}
+                    <div className="text-xs font-semibold text-[#14221e]">MapBiomas 30 m</div>
+                    <div className="text-[11px] text-[#265c4b] font-medium mt-0.5">
+                      {useCog30m ? '30 m + Fuego Col. 1' : 'Estadística comunal'}
                     </div>
                   </div>
                   {openSection === 'mapbiomas' ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                    <ChevronDown className="w-3.5 h-3.5 text-[#546660]" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#546660]" />
                   )}
                 </button>
                 {openSection === 'mapbiomas' && (
-                  <div className="px-3 pb-3 pt-2 space-y-2 border-t border-slate-200/80 text-xs bg-white">
+                  <div className="mt-2.5 space-y-2 text-xs">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox" checked={useCog30m}
                         onChange={(e) => setUseCog30m(e.target.checked)}
-                        className="rounded border-slate-300 text-[#0f766e]"
+                        className="rounded-[2px] border-[#c3cec9] text-[#265c4b]"
                       />
-                      <span className="text-[11px] text-slate-700">Usar COG 30 m + Fuego Col. 1</span>
+                      <span className="text-[11.5px] text-[#4a5d57]">Usar COG 30 m y Fuego</span>
                     </label>
-                    <label className="block text-[10.5px] text-slate-600">
-                      <span>GeoTIFF LULC local (.tif):</span>
+                    <label className="block text-[11px] text-[#546660]">
+                      <span>GeoTIFF LULC local (.tif)</span>
                       <input
                         type="file" accept=".tif,.tiff"
                         onChange={(e) => setCustomLulcFile(e.target.files?.[0] ?? null)}
-                        className="mt-1 block w-full text-[10.5px] text-slate-600 file:mr-2 file:py-0.5 file:px-2 file:rounded file:border file:border-slate-300 file:bg-slate-50"
+                        className="mt-1 block w-full text-[10.5px] text-[#4a5d57] file:mr-2 file:py-0.5 file:px-2 file:rounded-[2px] file:border file:border-[#c3cec9] file:bg-white"
                       />
                     </label>
-                    <label className="block text-[10.5px] text-slate-600">
-                      <span>GeoTIFF Fuego local (.tif):</span>
+                    <label className="block text-[11px] text-[#546660]">
+                      <span>GeoTIFF Fuego local (.tif)</span>
                       <input
                         type="file" accept=".tif,.tiff"
                         onChange={(e) => setCustomFuegoFile(e.target.files?.[0] ?? null)}
-                        className="mt-1 block w-full text-[10.5px] text-slate-600 file:mr-2 file:py-0.5 file:px-2 file:rounded file:border file:border-slate-300 file:bg-slate-50"
+                        className="mt-1 block w-full text-[10.5px] text-[#4a5d57] file:mr-2 file:py-0.5 file:px-2 file:rounded-[2px] file:border file:border-[#c3cec9] file:bg-white"
                       />
                     </label>
                   </div>
                 )}
               </div>
 
-              {/* Acordeón 3: Localidades propias */}
-              <div className="border border-slate-200 rounded-lg bg-slate-50/70 overflow-hidden">
+              {/* Sección 3: Localidades */}
+              <div className="border-t border-[#d5ddd9] pt-3">
                 <button
                   onClick={() => setOpenSection(openSection === 'localities' ? null : 'localities')}
-                  className="w-full px-3 py-2 flex items-center justify-between text-left"
+                  className="w-full flex items-center justify-between text-left"
                 >
                   <div>
-                    <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-700">
-                      Localidades propias
-                    </div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">
+                    <div className="text-xs font-semibold text-[#14221e]">Localidades propias</div>
+                    <div className="text-[11px] text-[#546660] mt-0.5">
                       {customLocalities
                         ? `CSV propio (${customLocalities.length} sitios)`
                         : `${activeLocalities.length} localidades cargadas`}
                     </div>
                   </div>
                   {openSection === 'localities' ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                    <ChevronDown className="w-3.5 h-3.5 text-[#546660]" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#546660]" />
                   )}
                 </button>
                 {openSection === 'localities' && (
-                  <div className="px-3 pb-3 pt-2 space-y-2 border-t border-slate-200/80 text-xs bg-white">
-                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 w-full justify-center text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-300 rounded hover:bg-slate-100 cursor-pointer">
+                  <div className="mt-2.5 space-y-2 text-xs">
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 w-full justify-center text-[11.5px] font-medium text-[#14221e] bg-white border border-[#c3cec9] rounded-[2px] hover:bg-[#e9eeec] cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
                       Cargar CSV de localidades
                       <input type="file" accept=".csv,.txt" onChange={handleCustomCsv} className="hidden" />
@@ -584,7 +566,7 @@ export default function App() {
                     {customLocalities && (
                       <button
                         onClick={() => setCustomLocalities(null)}
-                        className="w-full text-[11px] text-slate-500 hover:text-slate-800 underline"
+                        className="w-full text-[11px] text-[#546660] hover:text-[#14221e] underline"
                       >
                         Restaurar localidades del curso
                       </button>
@@ -594,14 +576,14 @@ export default function App() {
               </div>
             </div>
 
-            <div className="p-3 border-t border-slate-200 bg-white">
+            <div className="p-4 border-t border-[#d5ddd9] bg-[#f3f5f4]">
               <button
                 onClick={() => runFullPipeline()}
                 disabled={busy || !baseLoaded}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#0f766e] rounded-md hover:bg-[#115e59] disabled:opacity-50"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#265c4b] rounded-[3px] hover:bg-[#1e4a3c] disabled:opacity-50"
               >
                 <Play className="w-3.5 h-3.5" />
-                {busy ? 'Procesando en WASM...' : 'Ejecutar análisis'}
+                {busy ? 'Procesando...' : 'Ejecutar análisis'}
               </button>
             </div>
           </aside>
@@ -610,15 +592,14 @@ export default function App() {
         {/* Área principal */}
         <main className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
           {errorMsg && (
-            <div className="shrink-0 mx-4 mt-3 px-4 py-2 bg-red-50 border border-red-200 rounded-md text-xs text-red-700">
+            <div className="shrink-0 mx-4 mt-3 px-4 py-2 bg-[#faf3f2] border-l-2 border-[#a63429] text-xs text-[#5c1d17]">
               {errorMsg}
             </div>
           )}
 
-          {/* ================= PESTAÑA 1: MAPA SPLIT-VIEW + INSPECTOR DERECHO ================= */}
+          {/* ================= PESTAÑA 1: MAPA + LEYENDA CARTOGRÁFICA DERECHA ================= */}
           {activeTab === 'map' && (
             <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-              {/* Visor de mapa protagonista al centro */}
               <div className="flex-1 min-w-0 min-h-[420px] relative">
                 <InteractiveMap
                   localities={activeLocalities}
@@ -632,140 +613,120 @@ export default function App() {
                 />
               </div>
 
-              {/* Panel Inspector Científico Derecho */}
-              <aside className="w-full lg:w-80 xl:w-[340px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col min-h-0">
-                <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                    <div>
-                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
-                        Diagnóstico Espacial · {meta.nombreComun}
-                      </div>
-                      <div className="text-[11px] text-slate-500 italic">{meta.nombreCientifico}</div>
-                    </div>
-                    {mapbiomas && (
-                      <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                        {mapbiomas.modo}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Bloque UICN B1 + B2 */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        EOO Terrestre (B1)
-                      </div>
-                      <div className="text-base font-bold font-mono text-slate-900 tabular-nums mt-1">
-                        {eooAoo ? `${eooAoo.eoo_terrestrial_km2.toLocaleString('es-CL', { maximumFractionDigits: 1 })} km²` : '—'}
-                      </div>
-                      <div className="text-[10.5px] text-slate-500 truncate mt-0.5">
-                        {eooAoo?.b1_category.split('(')[0] ?? 'Pendiente'}
-                      </div>
-                    </div>
-
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        AOO 2×2 km (B2)
-                      </div>
-                      <div className="text-base font-bold font-mono text-slate-900 tabular-nums mt-1">
-                        {eooAoo ? `${eooAoo.aoo_2km_km2.toFixed(0)} km²` : '—'}
-                      </div>
-                      <div className="text-[10.5px] text-slate-500 font-mono mt-0.5">
-                        {eooAoo ? `${eooAoo.aoo_2km_cells} celdas mín.` : 'Pendiente'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Bloque Presión MapBiomas (Puyravaud + Umbral 30%) */}
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5">
+              {/* Inspector derecho tipo leyenda cartográfica (sin cajas anidadas) */}
+              <aside className="w-full lg:w-80 xl:w-[330px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-[#d5ddd9] flex flex-col min-h-0">
+                <div className="flex-1 overflow-y-auto px-5 py-4">
+                  <div className="pb-3 border-b border-[#14221e]">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        Tasa BN (Puyravaud 2003)
+                      <h2 className="text-[17px] font-semibold tracking-tight text-[#14221e]">
+                        {meta.nombreComun}
+                      </h2>
+                      <span className="text-[11px] font-medium text-[#4a5d57]">
+                        {meta.estadoRce}
                       </span>
-                      <span
-                        className={`text-base font-bold font-mono tabular-nums ${
-                          (mapbiomas?.r_bn_sp ?? 0) < 0 ? 'text-red-700' : 'text-emerald-700'
+                    </div>
+                    <div className="text-[12.5px] italic text-[#546660] mt-0.5">
+                      {meta.nombreCientifico}
+                    </div>
+                  </div>
+
+                  {/* Filas clave-valor tabulares limpias */}
+                  <dl className="divide-y divide-[#e5ece8]">
+                    <div className="py-2.5 flex items-baseline justify-between gap-3">
+                      <div>
+                        <dt className="text-xs text-[#546660]">Extensión de presencia (EOO)</dt>
+                        <dd className="text-[11px] text-[#73857e]">
+                          {eooAoo?.b1_category.split('(')[0] ?? 'Pendiente'}
+                        </dd>
+                      </div>
+                      <dd className="text-sm font-semibold font-mono text-[#14221e] tabular-nums shrink-0">
+                        {eooAoo ? `${eooAoo.eoo_terrestrial_km2.toLocaleString('es-CL', { maximumFractionDigits: 1 })} km²` : '—'}
+                      </dd>
+                    </div>
+
+                    <div className="py-2.5 flex items-baseline justify-between gap-3">
+                      <div>
+                        <dt className="text-xs text-[#546660]">Área de ocupación (AOO 2×2)</dt>
+                        <dd className="text-[11px] text-[#73857e] font-mono">
+                          {eooAoo ? `${eooAoo.aoo_2km_cells} celdas mín.` : 'Pendiente'}
+                        </dd>
+                      </div>
+                      <dd className="text-sm font-semibold font-mono text-[#14221e] tabular-nums shrink-0">
+                        {eooAoo ? `${eooAoo.aoo_2km_km2.toFixed(0)} km²` : '—'}
+                      </dd>
+                    </div>
+
+                    <div className="py-2.5 flex items-baseline justify-between gap-3">
+                      <div>
+                        <dt className="text-xs text-[#546660]">Tasa bosque nativo (Puyravaud)</dt>
+                        <dd className="text-[11px] text-[#73857e] font-mono">
+                          {mapbiomas ? `ΔBN ${mapbiomas.delta_bn_sp >= 0 ? '+' : ''}${mapbiomas.delta_bn_sp.toFixed(1)}% (1999–2024)` : 'Pendiente'}
+                        </dd>
+                      </div>
+                      <dd
+                        className={`text-sm font-semibold font-mono tabular-nums shrink-0 ${
+                          (mapbiomas?.r_bn_sp ?? 0) < 0 ? 'text-[#a63429]' : 'text-[#265c4b]'
                         }`}
                       >
                         {mapbiomas && mapbiomas.r_bn_sp !== null
                           ? `${mapbiomas.r_bn_sp >= 0 ? '+' : ''}${mapbiomas.r_bn_sp.toFixed(2)} %/a`
                           : '—'}
-                      </span>
+                      </dd>
                     </div>
-                    <div className="text-[11px] text-slate-600 flex items-center justify-between">
-                      <span>
-                        {mapbiomas
-                          ? `ΔBN ${mapbiomas.delta_bn_sp >= 0 ? '+' : ''}${mapbiomas.delta_bn_sp.toFixed(1)}% · ${mapbiomas.n_loc_bajo_umbral30}/${mapbiomas.localidades.length} bajo 30% BN`
-                          : 'Calculando cobertura MapBiomas...'}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-red-600 rounded-full transition-all"
-                        style={{ width: `${Math.min(100, pctBajoUmbral)}%` }}
-                      />
-                    </div>
-                    <div className="text-[10px] text-slate-500">
-                      Umbral crítico de fragmentación: Andrén (1994)
-                      {mapbiomas?.fuego_disponible ? ' · Fuego Col. 1 integrado' : ''}
-                    </div>
-                  </div>
 
-                  {/* Bloque Flora Acompañante */}
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        Flora Acompañante (Shannon H’)
-                      </span>
-                      <span className="text-base font-bold font-mono text-[#0f766e] tabular-nums">
+                    <div className="py-2.5 flex items-baseline justify-between gap-3">
+                      <div>
+                        <dt className="text-xs text-[#546660]">Sitios bajo umbral 30% BN</dt>
+                        <dd className="text-[11px] text-[#73857e]">
+                          Andrén (1994){mapbiomas?.fuego_disponible ? ', Fuego Col. 1' : ''}
+                        </dd>
+                      </div>
+                      <dd className="text-sm font-semibold font-mono text-[#14221e] tabular-nums shrink-0">
+                        {mapbiomas ? `${mapbiomas.n_loc_bajo_umbral30} / ${mapbiomas.localidades.length}` : '—'}
+                      </dd>
+                    </div>
+
+                    <div className="py-2.5 flex items-baseline justify-between gap-3">
+                      <div>
+                        <dt className="text-xs text-[#546660]">Flora acompañante (Shannon H’)</dt>
+                        <dd className="text-[11px] text-[#73857e]">
+                          {biodiversity
+                            ? `${biodiversity.total_species} especies, C = ${biodiversity.mean_coverage.toFixed(2)}`
+                            : 'Pendiente'}
+                        </dd>
+                      </div>
+                      <dd className="text-sm font-semibold font-mono text-[#265c4b] tabular-nums shrink-0">
                         {biodiversity ? biodiversity.mean_shannon.toFixed(3) : '—'}
-                      </span>
+                      </dd>
                     </div>
-                    <div className="text-[11px] text-slate-600">
-                      {biodiversity
-                        ? `${biodiversity.total_species} especies · Cobertura Chao–Jost C = ${biodiversity.mean_coverage.toFixed(2)}`
-                        : 'Consultando flora vascular GBIF...'}
-                    </div>
-                    <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-[#0f766e] rounded-full transition-all"
-                        style={{ width: `${Math.min(100, Math.round((biodiversity?.mean_coverage ?? 0) * 100))}%` }}
-                      />
-                    </div>
-                  </div>
+                  </dl>
 
-                  {/* Veredicto Subcriterio UICN/RCE B(b)(iii) */}
+                  {/* Bloque editorial sobrio de Subcriterio B(b)(iii) */}
                   {mapbiomas && (
-                    <div className="bg-red-50/70 border border-red-200 border-l-4 border-l-red-700 rounded-md p-3 space-y-1.5">
-                      <div className="text-[10.5px] font-bold uppercase tracking-wide text-red-900">
+                    <div className="mt-4 px-3 py-2.5 bg-[#faf3f2] border-l-2 border-[#a63429] text-[11.5px] leading-relaxed text-[#5c1d17]">
+                      <div className="font-semibold text-[#14221e] mb-0.5">
                         Subcriterio UICN/RCE B(b)(iii)
                       </div>
-                      <p className="text-[11.5px] text-red-950 leading-snug">
-                        {mapbiomas.subcriterio_b_b_iii}
-                      </p>
-                      <div className="text-[10px] font-mono text-red-900/80 pt-1 border-t border-red-200/70">
+                      <p>{mapbiomas.subcriterio_b_b_iii}</p>
+                      <div className="mt-2 pt-1.5 border-t border-[#ebd8d5] text-[10.5px] font-mono text-[#7a3630]">
                         Comunas ({mapbiomas.comunas_analizadas.length}): {mapbiomas.comunas_analizadas.join(', ')}
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* Pie del inspector: acceso directo a Genética */}
-                <div className="p-3.5 border-t border-slate-200 bg-slate-50/60 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                      Estructura Genética
-                    </div>
-                    <div className="text-xs font-semibold font-mono text-slate-900">
-                      {consensus ? `K = ${consensus.k} (CLUMPP ${consensus.clumpp_similarity.toFixed(3)})` : 'Sin correr'}
-                    </div>
-                  </div>
+                {/* Pie limpio del inspector */}
+                <div className="px-5 py-3 border-t border-[#e5ece8] flex items-center justify-between gap-2 text-xs">
+                  <span className="text-[#546660] truncate">
+                    {consensus
+                      ? `Genética: K = ${consensus.k} (CLUMPP ${consensus.clumpp_similarity.toFixed(3)})`
+                      : 'Estructura genética: sin correr'}
+                  </span>
                   <button
                     onClick={() => setActiveTab('genetics')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+                    className="text-[#265c4b] font-semibold hover:underline shrink-0"
                   >
-                    Abrir Genética
-                    <ArrowRight className="w-3 h-3" />
+                    Abrir módulo
                   </button>
                 </div>
               </aside>
@@ -774,7 +735,7 @@ export default function App() {
 
           {/* Contenedor con scroll para las demás pestañas */}
           {activeTab !== 'map' && (
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-[#f3f5f4]">
 
           {/* ================= PESTAÑA 2: UICN / RCE Y FLORA ================= */}
           {activeTab === 'uicn' && (
