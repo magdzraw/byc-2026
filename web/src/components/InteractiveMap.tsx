@@ -20,6 +20,7 @@ interface Props {
   consensus: ConsensusResult | null;
   mapbiomas: MapBiomasDiagnostic | null;
   bufferRadiusM: number;
+  className?: string;
 }
 
 type BasemapMode = 'light' | 'topo' | 'satellite';
@@ -89,6 +90,7 @@ export const InteractiveMap: React.FC<Props> = ({
   consensus,
   mapbiomas,
   bufferRadiusM,
+  className = 'w-full h-full min-h-[560px]',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -96,7 +98,7 @@ export const InteractiveMap: React.FC<Props> = ({
   const [mapReady, setMapReady] = useState(false);
 
   const [basemap, setBasemap] = useState<BasemapMode>('topo');
-  const [showPanel, setShowPanel] = useState(true);
+  const [showPanel, setShowPanel] = useState(false);
   const [layers, setLayers] = useState({
     eoo: true,
     aoo: true,
@@ -443,21 +445,23 @@ export const InteractiveMap: React.FC<Props> = ({
   }, [mapReady, localities, occurrences, eooAoo, biodiversity, consensus, mapbiomas, bufferRadiusM, layers]);
 
   const toggleLayer = (k: keyof typeof layers) => setLayers((prev) => ({ ...prev, [k]: !prev[k] }));
+  const activeLayerCount = Object.values(layers).filter(Boolean).length;
 
   return (
-    <div className="relative w-full h-[600px] bg-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+    <div className={`relative bg-slate-100 overflow-hidden ${className}`}>
       <div ref={containerRef} className="w-full h-full" />
 
-      {/* Control de capas y mapa base (esquina superior derecha) */}
-      <div className="absolute top-3 right-3 z-10 w-64 bg-white/95 backdrop-blur border border-slate-200 rounded-md shadow-sm text-xs">
+      {/* Control de capas y mapa base (esquina superior derecha, colapsado por defecto) */}
+      <div className={`absolute top-3 right-3 z-10 ${showPanel ? 'w-64' : 'w-auto'} bg-white/95 backdrop-blur border border-slate-200 rounded-md shadow-sm text-xs`}>
         <button
           onClick={() => setShowPanel((s) => !s)}
-          className="w-full flex items-center justify-between px-3 py-2 font-semibold text-slate-800 border-b border-slate-200"
+          className={`w-full flex items-center justify-between gap-2 px-3 py-2 font-semibold text-slate-800 ${showPanel ? 'border-b border-slate-200' : ''}`}
         >
           <span className="inline-flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5 text-[#0f766e]" /> Capas del Visor
+            <Layers className="w-3.5 h-3.5 text-[#0f766e]" />
+            {showPanel ? 'Capas del Visor' : `Capas (${activeLayerCount}) · ${BASEMAPS[basemap].label.split(' ')[0]}`}
           </span>
-          <span className="text-[11px] text-slate-500">{showPanel ? 'Ocultar' : 'Mostrar'}</span>
+          <span className="text-[11px] text-slate-500">{showPanel ? 'Ocultar' : '▾'}</span>
         </button>
 
         {showPanel && (
