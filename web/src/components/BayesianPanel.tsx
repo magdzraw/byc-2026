@@ -214,13 +214,13 @@ export const BayesianPanel: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       {/* Cabecera de carga de datos moleculares */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="bg-white dark:bg-[#14181A] border border-[#D5DDD9] dark:border-white/[0.09] rounded-2xl p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-medium text-[#14221E] dark:text-[#F3F6F5]">
               Motor Bayesiano de Estructura Poblacional (Rust / WebAssembly)
             </h2>
-            <p className="text-xs text-slate-600 mt-0.5 max-w-3xl">
+            <p className="text-xs text-[#546660] dark:text-[#8F9C98] mt-1 max-w-3xl leading-relaxed">
               Ejecuta el modelo de mezcla bayesiano con frecuencias alélicas correlacionadas o independientes (Pritchard et al., 2000; Falush et al., 2003) directamente en el navegador mediante <em>Web Workers</em> paralelos. Acepta planillas Excel de <strong>GenAlEx (.xlsx)</strong> (SSR y SNP-GBS), archivos de entrada <strong>STRUCTURE (.txt / .str)</strong> o <code>Results.zip</code> ya corridos.
             </p>
           </div>
@@ -228,11 +228,11 @@ export const BayesianPanel: React.FC<Props> = ({
             <button
               onClick={handleLoadExample}
               disabled={running}
-              className="px-3 py-1.5 text-xs font-medium text-[#0f766e] bg-[#0f766e]/10 border border-[#0f766e]/30 rounded hover:bg-[#0f766e]/15 disabled:opacity-50"
+              className="px-3.5 py-2 text-xs font-medium text-[#1E6B47] dark:text-[#6EE7B7] bg-[#1E6B47]/10 dark:bg-[#1E6B47]/25 border border-[#1E6B47]/30 rounded-xl hover:bg-[#1E6B47]/20 disabled:opacity-50"
             >
               Cargar ejemplo Lleuque (GenAlEx)
             </button>
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0f766e] rounded hover:bg-[#115e59] cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1E6B47] rounded-xl hover:bg-[#165337] cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
               Subir .xlsx / .str / .zip
               <input type="file" accept=".xlsx,.xls,.txt,.str,.zip" onChange={handleFileUpload} className="hidden" />
@@ -241,10 +241,10 @@ export const BayesianPanel: React.FC<Props> = ({
         </div>
 
         {sourceLabel && (
-          <div className="mt-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded text-xs flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-slate-800">Archivo activo: <span className="font-mono text-[#0f766e]">{sourceLabel}</span></span>
+          <div className="mt-3.5 px-3.5 py-2.5 bg-[#F2F4F3] dark:bg-white/[0.04] border border-[#D5DDD9] dark:border-white/[0.08] rounded-xl text-xs flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-[#14221E] dark:text-[#F3F6F5]">Archivo activo: <span className="font-mono text-[#1E6B47] dark:text-[#6EE7B7]">{sourceLabel}</span></span>
             {diversity && (
-              <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+              <span className="font-mono text-[11px] text-[#546660] dark:text-[#8F9C98] tabular-nums">
                 {diversity.n_ind} ind · {diversity.n_loci} loci ({diversity.marker_type}) · {diversity.n_pops} poblaciones · Faltantes: {diversity.missing_pct.toFixed(1)}%
               </span>
             )}
@@ -252,61 +252,61 @@ export const BayesianPanel: React.FC<Props> = ({
         )}
 
         {errorMsg && (
-          <div className="mt-3 px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700">
+          <div className="mt-3 px-3.5 py-2 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/60 rounded-xl text-xs text-red-700 dark:text-red-300">
             {errorMsg}
           </div>
         )}
 
         {/* Controles del algoritmo bayesiano */}
         {genotype && (
-          <div className="mt-4 pt-4 border-t border-slate-200 space-y-3">
+          <div className="mt-4 pt-4 border-t border-[#E5ECE8] dark:border-white/[0.08] space-y-3.5">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
               <label className="block">
-                <span className="text-slate-600 font-medium">K mínimo</span>
+                <span className="text-[#546660] dark:text-[#8F9C98] font-medium">K mínimo</span>
                 <input
                   type="number" min={1} max={10} value={kMin}
                   onChange={(e) => setKMin(Math.max(1, Number(e.target.value)))}
-                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                  className="mt-1 w-full px-2.5 py-1.5 border border-[#C3CEC9] dark:border-white/15 bg-white dark:bg-[#0A0D0E] text-[#14221E] dark:text-[#F3F6F5] rounded-lg font-mono text-xs"
                 />
               </label>
               <label className="block">
-                <span className="text-slate-600 font-medium">K máximo</span>
+                <span className="text-[#546660] dark:text-[#8F9C98] font-medium">K máximo</span>
                 <input
                   type="number" min={2} max={10} value={kMax}
                   onChange={(e) => setKMax(Math.max(kMin, Math.min(10, Number(e.target.value))))}
-                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                  className="mt-1 w-full px-2.5 py-1.5 border border-[#C3CEC9] dark:border-white/15 bg-white dark:bg-[#0A0D0E] text-[#14221E] dark:text-[#F3F6F5] rounded-lg font-mono text-xs"
                 />
               </label>
               <label className="block">
-                <span className="text-slate-600 font-medium">Réplicas / K</span>
+                <span className="text-[#546660] dark:text-[#8F9C98] font-medium">Réplicas / K</span>
                 <input
                   type="number" min={1} max={10} value={nReps}
                   onChange={(e) => setNReps(Math.max(1, Math.min(10, Number(e.target.value))))}
-                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                  className="mt-1 w-full px-2.5 py-1.5 border border-[#C3CEC9] dark:border-white/15 bg-white dark:bg-[#0A0D0E] text-[#14221E] dark:text-[#F3F6F5] rounded-lg font-mono text-xs"
                 />
               </label>
               <label className="block">
-                <span className="text-slate-600 font-medium">Burn-in MCMC</span>
+                <span className="text-[#546660] dark:text-[#8F9C98] font-medium">Burn-in MCMC</span>
                 <input
                   type="number" min={500} max={20000} step={500} value={burnin}
                   onChange={(e) => setBurnin(Math.max(200, Number(e.target.value)))}
-                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                  className="mt-1 w-full px-2.5 py-1.5 border border-[#C3CEC9] dark:border-white/15 bg-white dark:bg-[#0A0D0E] text-[#14221E] dark:text-[#F3F6F5] rounded-lg font-mono text-xs"
                 />
               </label>
               <label className="block">
-                <span className="text-slate-600 font-medium">Iteraciones MCMC</span>
+                <span className="text-[#546660] dark:text-[#8F9C98] font-medium">Iteraciones MCMC</span>
                 <input
                   type="number" min={500} max={30000} step={500} value={mcmcReps}
                   onChange={(e) => setMcmcReps(Math.max(200, Number(e.target.value)))}
-                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                  className="mt-1 w-full px-2.5 py-1.5 border border-[#C3CEC9] dark:border-white/15 bg-white dark:bg-[#0A0D0E] text-[#14221E] dark:text-[#F3F6F5] rounded-lg font-mono text-xs"
                 />
               </label>
               <label className="block">
-                <span className="text-slate-600 font-medium">Modelo alélico</span>
+                <span className="text-[#546660] dark:text-[#8F9C98] font-medium">Modelo alélico</span>
                 <select
                   value={correlatedFreqs ? 'corr' : 'indep'}
                   onChange={(e) => setCorrelatedFreqs(e.target.value === 'corr')}
-                  className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded text-xs bg-white"
+                  className="mt-1 w-full px-2.5 py-1.5 border border-[#C3CEC9] dark:border-white/15 bg-white dark:bg-[#0A0D0E] text-[#14221E] dark:text-[#F3F6F5] rounded-lg text-xs"
                 >
                   <option value="corr">Correlacionado (Falush 2003)</option>
                   <option value="indep">Independiente (Pritchard 2000)</option>
@@ -318,7 +318,7 @@ export const BayesianPanel: React.FC<Props> = ({
               <button
                 onClick={handleRunMcmc}
                 disabled={running}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0f766e] rounded hover:bg-[#115e59] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1E6B47] rounded-xl hover:bg-[#165337] disabled:opacity-50"
               >
                 <Play className="w-3.5 h-3.5" />
                 Ejecutar MCMC Bayesiano ({(kMax - kMin + 1) * nReps} corridas en paralelo)
@@ -328,15 +328,15 @@ export const BayesianPanel: React.FC<Props> = ({
                 <button
                   onClick={handleRunFastEm}
                   disabled={running}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#14221E] dark:text-[#F3F6F5] bg-white dark:bg-white/[0.06] border border-[#C3CEC9] dark:border-white/15 rounded-xl hover:bg-black/5 dark:hover:bg-white/12 disabled:opacity-50"
                 >
-                  <Zap className="w-3.5 h-3.5 text-amber-600" />
+                  <Zap className="w-3.5 h-3.5 text-[#F97316]" />
                   Vista rápida EM (K = {fastEmK})
                 </button>
                 <input
                   type="number" min={2} max={10} value={fastEmK}
                   onChange={(e) => setFastEmK(Math.max(2, Math.min(10, Number(e.target.value))))}
-                  className="w-14 px-2 py-1.5 border border-slate-300 rounded font-mono text-xs"
+                  className="w-14 px-2 py-1.5 border border-[#C3CEC9] dark:border-white/15 bg-white dark:bg-[#0A0D0E] text-[#14221E] dark:text-[#F3F6F5] rounded-lg font-mono text-xs"
                   title="Valor de K para vista rápida EM"
                 />
               </div>
@@ -344,7 +344,7 @@ export const BayesianPanel: React.FC<Props> = ({
               {running && (
                 <button
                   onClick={() => abortRef.current?.abort()}
-                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded hover:bg-red-100"
+                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800/60 rounded-xl hover:bg-red-100"
                 >
                   <Square className="w-3 h-3" /> Cancelar
                 </button>
@@ -353,15 +353,15 @@ export const BayesianPanel: React.FC<Props> = ({
 
             {progress && (running || progress.completed > 0) && (
               <div className="space-y-1">
-                <div className="flex justify-between text-[11px] font-mono text-slate-600">
+                <div className="flex justify-between text-[11px] font-mono text-[#546660] dark:text-[#8F9C98]">
                   <span>
                     {running ? 'Muestreando cadenas MCMC en Rust/WASM...' : 'Corrida MCMC completada'} ({progress.completed}/{progress.total} corridas · {progress.workers} Web Workers)
                   </span>
                   <span>{progress.elapsedS.toFixed(1)} s</span>
                 </div>
-                <div className="w-full h-2 bg-slate-200 rounded overflow-hidden">
+                <div className="w-full h-2 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-[#0f766e] transition-all duration-200"
+                    className="h-full bg-[#1E6B47] dark:bg-[#34D399] transition-all duration-200"
                     style={{ width: `${(progress.completed / Math.max(1, progress.total)) * 100}%` }}
                   />
                 </div>
@@ -373,24 +373,24 @@ export const BayesianPanel: React.FC<Props> = ({
 
       {/* Tabla de diversidad genética tipo GenAlEx */}
       {diversity && (
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
+        <div className="bg-white dark:bg-[#14181A] border border-[#D5DDD9] dark:border-white/[0.09] rounded-2xl overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-[#F2F4F3] dark:bg-white/[0.03] border-b border-[#D5DDD9] dark:border-white/[0.08]">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">Diversidad Genética Poblacional (Estándar GenAlEx)</h3>
-              <p className="text-xs text-slate-500 font-mono">
+              <h3 className="text-sm font-medium text-[#14221E] dark:text-[#F3F6F5]">Diversidad Genética Poblacional (Estándar GenAlEx)</h3>
+              <p className="text-xs text-[#546660] dark:text-[#8F9C98] font-mono">
                 Media Na = {diversity.mean_na.toFixed(2)} · Ne = {diversity.mean_ne.toFixed(2)} · Ho = {diversity.mean_ho.toFixed(3)} · He = {diversity.mean_he.toFixed(3)} · Fis = {diversity.mean_fis.toFixed(3)} · Fst global = {diversity.global_fst.toFixed(3)}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setShowFstMatrix((v) => !v)}
-                className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                className="px-2.5 py-1.5 text-xs font-medium text-[#14221E] dark:text-[#F3F6F5] bg-white dark:bg-white/[0.06] border border-[#C3CEC9] dark:border-white/15 rounded-lg hover:bg-black/5 dark:hover:bg-white/12"
               >
                 {showFstMatrix ? 'Ocultar matriz Fst' : 'Ver matriz Fst pareado'}
               </button>
               <button
                 onClick={() => downloadCsv(diversity.populations as any, `diversidad_genetica_${species.toLowerCase()}.csv`)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#14221E] dark:text-[#F3F6F5] bg-white dark:bg-white/[0.06] border border-[#C3CEC9] dark:border-white/15 rounded-lg hover:bg-black/5 dark:hover:bg-white/12"
               >
                 <Download className="w-3.5 h-3.5" /> CSV
               </button>
@@ -400,7 +400,7 @@ export const BayesianPanel: React.FC<Props> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr className="bg-[#F8FAF9] dark:bg-white/[0.02] border-b border-[#E5ECE8] dark:border-white/[0.07] text-[#546660] dark:text-[#8F9C98] font-medium">
                   <th className="px-3 py-2">Población</th>
                   <th className="px-3 py-2 text-right">N</th>
                   <th className="px-3 py-2 text-right">Na</th>
@@ -412,10 +412,10 @@ export const BayesianPanel: React.FC<Props> = ({
                   <th className="px-3 py-2 text-right">Alelos privados</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+              <tbody className="divide-y divide-[#E5ECE8] dark:divide-white/[0.06] font-mono tabular-nums text-[#14221E] dark:text-[#DCE4E1]">
                 {diversity.populations.map((p) => (
-                  <tr key={p.pop_name} className="hover:bg-slate-50">
-                    <td className="px-3 py-1.5 font-sans font-semibold text-slate-900">{p.pop_name}</td>
+                  <tr key={p.pop_name} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
+                    <td className="px-3 py-1.5 font-sans font-semibold text-[#14221E] dark:text-white">{p.pop_name}</td>
                     <td className="px-3 py-1.5 text-right">{p.n_ind}</td>
                     <td className="px-3 py-1.5 text-right">{p.na.toFixed(2)}</td>
                     <td className="px-3 py-1.5 text-right">{p.ne.toFixed(2)}</td>
@@ -431,8 +431,8 @@ export const BayesianPanel: React.FC<Props> = ({
           </div>
 
           {showFstMatrix && (
-            <div className="p-3 border-t border-slate-200 overflow-x-auto bg-slate-50/50">
-              <div className="text-xs font-semibold text-slate-700 mb-2">Matriz de diferenciación genética pareada (Fst)</div>
+            <div className="p-3 border-t border-[#E5ECE8] dark:border-white/[0.08] overflow-x-auto bg-[#F8FAF9] dark:bg-white/[0.02]">
+              <div className="text-xs font-medium text-[#14221E] dark:text-[#F3F6F5] mb-2">Matriz de diferenciación genética pareada (Fst)</div>
               <table className="text-[11px] font-mono border-collapse">
                 <thead>
                   <tr>
@@ -451,8 +451,8 @@ export const BayesianPanel: React.FC<Props> = ({
                           key={j}
                           className="p-1 text-right"
                           style={{
-                            backgroundColor: i === j ? '#f1f5f9' : `rgba(15, 118, 110, ${Math.min(0.65, v * 1.4)})`,
-                            color: v > 0.32 ? '#ffffff' : '#0f172a',
+                            backgroundColor: i === j ? 'rgba(143,156,152,0.14)' : `rgba(30, 107, 71, ${Math.min(0.75, v * 1.5)})`,
+                            color: v > 0.25 ? '#ffffff' : undefined,
                           }}
                         >
                           {i === j ? '—' : v.toFixed(3)}
@@ -470,26 +470,26 @@ export const BayesianPanel: React.FC<Props> = ({
       {/* Resultados del agrupamiento bayesiano + Evanno + Figura Compuesta */}
       {consensus && (
         <>
-          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
+          <div className="bg-white dark:bg-[#14181A] border border-[#D5DDD9] dark:border-white/[0.09] rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h3 className="text-sm font-medium text-[#14221E] dark:text-[#F3F6F5]">
                   Consenso Bayesiano (K = {consensus.k}) y Diagnóstico de Evanno
                 </h3>
-                <p className="text-xs text-slate-500 font-mono">
+                <p className="text-xs text-[#546660] dark:text-[#8F9C98] font-mono">
                   K sugerido (Evanno ΔK): K = {consensus.suggested_k} · Réplicas alineadas (CLUMPP): {consensus.n_reps_used} · Similitud media: {consensus.clumpp_similarity.toFixed(4)}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-slate-600">Seleccionar K activo:</span>
+                <span className="text-xs text-[#546660] dark:text-[#8F9C98]">K activo:</span>
                 {availableKs.map((kv) => (
                   <button
                     key={kv}
                     onClick={() => handleChangeActiveK(kv)}
-                    className={`px-2.5 py-1 text-xs font-mono rounded border ${
+                    className={`px-2.5 py-1 text-xs font-mono rounded-lg border ${
                       consensus.k === kv
-                        ? 'bg-[#0f766e] text-white border-[#0f766e]'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        ? 'bg-[#1E6B47] text-white border-[#1E6B47]'
+                        : 'bg-white dark:bg-white/[0.06] text-[#14221E] dark:text-[#E2EAE7] border-[#C3CEC9] dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/12'
                     }`}
                   >
                     K={kv}{kv === consensus.suggested_k ? ' *' : ''}
@@ -511,7 +511,7 @@ export const BayesianPanel: React.FC<Props> = ({
                     });
                     downloadCsv(rows, `ancestria_poblaciones_${species.toLowerCase()}_K${consensus.k}.csv`);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#14221E] dark:text-[#F3F6F5] bg-white dark:bg-white/[0.06] border border-[#C3CEC9] dark:border-white/15 rounded-lg hover:bg-black/5 dark:hover:bg-white/12"
                 >
                   <Download className="w-3.5 h-3.5" /> CSV Q
                 </button>
@@ -520,8 +520,8 @@ export const BayesianPanel: React.FC<Props> = ({
 
             {/* Traza de convergencia MCMC */}
             {bestTrace && (
-              <div className="border border-slate-200 rounded p-2.5 bg-slate-50/50">
-                <div className="text-[11px] font-semibold text-slate-700 mb-1">
+              <div className="border border-[#E5ECE8] dark:border-white/[0.08] rounded-xl p-3 bg-[#F8FAF9] dark:bg-white/[0.03]">
+                <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98] mb-1">
                   Traza de convergencia log-verosimilitud ln P(D | Q, P) — mejor réplica (K = {consensus.k})
                 </div>
                 <svg viewBox="0 0 700 105" className="w-full h-24">
@@ -538,13 +538,13 @@ export const BayesianPanel: React.FC<Props> = ({
                         <line x1={55} y1={85} x2={685} y2={85} stroke="#94a3b8" strokeWidth={0.8} />
                         <polyline
                           fill="none"
-                          stroke="#0f766e"
-                          strokeWidth={1.6}
+                          stroke="#34D399"
+                          strokeWidth={1.8}
                           points={bestTrace.map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join(' ')}
                         />
-                        <text x={50} y={18} textAnchor="end" fontSize={9} fill="#475569">{y1.toFixed(0)}</text>
-                        <text x={50} y={85} textAnchor="end" fontSize={9} fill="#475569">{y0.toFixed(0)}</text>
-                        <text x={370} y={100} textAnchor="middle" fontSize={9} fill="#475569">Iteración ({x0} → {x1})</text>
+                        <text x={50} y={18} textAnchor="end" fontSize={9} fill="#8F9C98">{y1.toFixed(0)}</text>
+                        <text x={50} y={85} textAnchor="end" fontSize={9} fill="#8F9C98">{y0.toFixed(0)}</text>
+                        <text x={370} y={100} textAnchor="middle" fontSize={9} fill="#8F9C98">Iteración ({x0} → {x1})</text>
                       </>
                     );
                   })()}
@@ -556,7 +556,7 @@ export const BayesianPanel: React.FC<Props> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <tr className="bg-[#F8FAF9] dark:bg-white/[0.02] border-b border-[#E5ECE8] dark:border-white/[0.07] text-[#546660] dark:text-[#8F9C98] font-medium">
                     <th className="px-3 py-2">Localidad</th>
                     <th className="px-3 py-2 text-right">n</th>
                     {Array.from({ length: consensus.k }, (_, i) => (
@@ -572,20 +572,20 @@ export const BayesianPanel: React.FC<Props> = ({
                     <th className="px-3 py-2">Clasificación</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                <tbody className="divide-y divide-[#E5ECE8] dark:divide-white/[0.06] font-mono tabular-nums text-[#14221E] dark:text-[#DCE4E1]">
                   {consensus.populations.map((p) => (
-                    <tr key={p.pop_name} className="hover:bg-slate-50">
-                      <td className="px-3 py-1.5 font-sans font-semibold text-slate-900">{p.pop_name}</td>
+                    <tr key={p.pop_name} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
+                      <td className="px-3 py-1.5 font-sans font-semibold text-[#14221E] dark:text-white">{p.pop_name}</td>
                       <td className="px-3 py-1.5 text-right">{p.n_ind}</td>
                       {p.q.map((v, cIdx) => (
-                        <td key={cIdx} className={`px-3 py-1.5 text-right ${cIdx + 1 === p.cluster_dom ? 'font-bold text-slate-900' : 'text-slate-500'}`}>
+                        <td key={cIdx} className={`px-3 py-1.5 text-right ${cIdx + 1 === p.cluster_dom ? 'font-bold text-[#14221E] dark:text-white' : 'text-[#64746E] dark:text-[#8F9C98]'}`}>
                           {v.toFixed(3)}
                         </td>
                       ))}
                       <td className="px-3 py-1.5 text-right">{p.q_max.toFixed(3)}</td>
                       <td className="px-3 py-1.5 text-right">{p.entropy_q.toFixed(3)}</td>
                       <td className="px-3 py-1.5 font-sans">
-                        <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${p.q_max >= 0.8 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${p.q_max >= 0.8 ? 'bg-[#1E6B47]/15 text-[#1E6B47] dark:text-[#6EE7B7]' : 'bg-[#EA580C]/15 text-[#EA580C] dark:text-[#FDBA74]'}`}>
                           {p.estado_mezcla}
                         </span>
                       </td>
@@ -596,16 +596,18 @@ export const BayesianPanel: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Figura Compuesta A + B + C */}
-          <FigureGeneticStructure
-            species={species}
-            consensus={consensus}
-            popIndices={popIndices}
-            localities={localities}
-            eooAoo={eooAoo}
-            regionesGeo={regionesGeo}
-            argentinaGeo={argentinaGeo}
-          />
+          {/* Figura Compuesta A + B + C — SIEMPRE en blanco académico de publicación */}
+          <div className="academic-figure-frame rounded-2xl overflow-hidden shadow-sm">
+            <FigureGeneticStructure
+              species={species}
+              consensus={consensus}
+              popIndices={popIndices}
+              localities={localities}
+              eooAoo={eooAoo}
+              regionesGeo={regionesGeo}
+              argentinaGeo={argentinaGeo}
+            />
+          </div>
         </>
       )}
     </div>
