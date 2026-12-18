@@ -217,7 +217,7 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Figura 12B — Indicadores Ecológicos (Andrén 1994; Puyravaud 2003) y {hasStruct ? 'Exposición por Unidad Genética (Moritz 1994)' : 'Comparación por Localidad'} — {species}
+            Figura 12B. Indicadores Ecológicos (Andrén 1994; Puyravaud 2003) y {hasStruct ? 'Exposición por Unidad Genética (Moritz 1994)' : 'Comparación por Localidad'} ({species})
           </h3>
           <p className="text-xs text-slate-500">
             Panel a: bosque nativo remanente vs. tasa anual r (tamaño = {hasFuego ? '% quemado 2013–2025' : '% plantaciones'}). Panel b: paneles alineados con escalas independientes.

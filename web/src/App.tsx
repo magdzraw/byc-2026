@@ -372,7 +372,7 @@ export default function App() {
       ) {
         items.push({
           kind: 'locality',
-          title: `${loc.codigo} — ${loc.referencia}`,
+          title: `${loc.codigo}: ${loc.referencia}`,
           subtitle: threat ? `${threat.comuna}, ${threat.region}` : `${loc.lat.toFixed(2)}°, ${loc.lon.toFixed(2)}°`,
           key: loc.codigo,
         });
@@ -852,7 +852,7 @@ export default function App() {
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-[#F2F4F3] dark:bg-white/[0.03] border-b border-[#D5DDD9] dark:border-white/[0.08]">
                     <div>
                       <h3 className="text-sm font-medium text-[#14221E] dark:text-[#F3F6F5]">
-                        Indicadores Ecológicos MapBiomas Chile ({mapbiomas.anio_inicio}–{mapbiomas.anio_fin}) — {species}
+                        Indicadores Ecológicos MapBiomas Chile ({mapbiomas.anio_inicio}–{mapbiomas.anio_fin}): {species}
                       </h3>
                       <p className="text-xs text-[#546660] dark:text-[#8F9C98]">
                         Modo: <span className="font-mono">{mapbiomas.modo}</span> · Bosque nativo total: {mapbiomas.bn_tot_ini_ha.toLocaleString('es-CL')} → {mapbiomas.bn_tot_fin_ha.toLocaleString('es-CL')} ha ({mapbiomas.delta_bn_sp >= 0 ? '+' : ''}{mapbiomas.delta_bn_sp.toFixed(1)}%)

@@ -86,7 +86,7 @@ export const BayesianPanel: React.FC<Props> = ({
       if (!res.ok) throw new Error('No se encontró genalex_lleuque.xlsx en /data/ejemplos/.');
       const buf = await res.arrayBuffer();
       const ds = parseGenAlExWorkbook(buf);
-      await applyGenotype(ds, 'Ejemplo Lleuque (GenAlEx SSR — 240 ind., 15 loci)');
+      await applyGenotype(ds, 'Ejemplo Lleuque (GenAlEx SSR, 240 ind., 15 loci)');
     } catch (e: any) {
       setErrorMsg(e?.message ?? String(e));
     }
@@ -107,7 +107,7 @@ export const BayesianPanel: React.FC<Props> = ({
         const pNames = Array.from({ length: parsed.nPops }, (_, i) => localities[i]?.codigo ?? `P${i + 1}`);
         setGenotype(null);
         setDiversity(null);
-        setSourceLabel(`${file.name} (Salidas STRUCTURE 2.3.x — ${parsed.runs.length} corridas)`);
+        setSourceLabel(`${file.name} (Salidas STRUCTURE 2.3.x, ${parsed.runs.length} corridas)`);
         setRuns(parsed.runs);
         setPopNames(pNames);
         setPopIndices(parsed.popIndices);
@@ -522,7 +522,7 @@ export const BayesianPanel: React.FC<Props> = ({
             {bestTrace && (
               <div className="border border-[#E5ECE8] dark:border-white/[0.08] rounded-xl p-3 bg-[#F8FAF9] dark:bg-white/[0.03]">
                 <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98] mb-1">
-                  Traza de convergencia log-verosimilitud ln P(D | Q, P) — mejor réplica (K = {consensus.k})
+                  Traza de convergencia log-verosimilitud ln P(D | Q, P), mejor réplica (K = {consensus.k})
                 </div>
                 <svg viewBox="0 0 700 105" className="w-full h-24">
                   {(() => {

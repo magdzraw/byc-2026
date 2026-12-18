@@ -272,7 +272,7 @@ export const FigureGeneticStructure: React.FC<Props> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Figura Compuesta de Estructura Genética (K = {K}) — {species}
+            Figura Compuesta de Estructura Genética (K = {K}), {species}
           </h3>
           <p className="text-xs text-slate-500">
             Diseño multipanel (a: distribución y ancestría por localidad; b: Evanno ΔK y LnP(D); c: ancestría individual Norte–Sur).

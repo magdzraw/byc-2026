@@ -793,8 +793,8 @@ export async function runMapBiomasDiagnostic(params: {
   const nBajo30 = locRows.filter((r) => r.pct_bn_fin < 30.0).length;
   const subcriterio =
     (rBnSp !== null && rBnSp < -0.2) || nPerdida >= Math.ceil(locRows.length / 2)
-      ? 'EVIDENCIA CUANTITATIVA DE DISMINUCIÓN CONTINUA DEL HÁBITAT — Subcriterio B(b)(iii) RESPALDADO'
-      : 'Pérdida neta moderada o estable — evaluar fragmentación local';
+      ? 'Evidencia cuantitativa de disminución continua del hábitat, Subcriterio B(b)(iii) respaldado'
+      : 'Pérdida neta moderada o estable, evaluar fragmentación local';
 
   const comunasUniq = Array.from(new Set(locRows.map((r) => r.comuna))).sort();
 

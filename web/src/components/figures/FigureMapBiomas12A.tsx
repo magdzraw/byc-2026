@@ -64,7 +64,7 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Figura 12A — Composición del Paisaje ({diagnostic.anio_fin}), Trayectoria ({diagnostic.anio_inicio}–{diagnostic.anio_fin}) y Transiciones — {species}
+            Figura 12A. Composición del Paisaje ({diagnostic.anio_fin}), Trayectoria ({diagnostic.anio_inicio}–{diagnostic.anio_fin}) y Transiciones ({species})
           </h3>
           <p className="text-xs text-slate-500">
             Fuente: MapBiomas Chile Colección 2.0 ({diagnostic.modo === 'RASTER_30M' ? 'ráster 30 m en buffers de 7,5 km' : 'estadísticas comunales'}).

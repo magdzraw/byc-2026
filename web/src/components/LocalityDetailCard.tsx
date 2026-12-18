@@ -502,7 +502,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
             <div className="flex justify-between gap-2">
               <dt className="text-white/60">Subcriterio B(b)(iii)</dt>
               <dd className="text-[#86EFAC] font-medium text-right">
-                {mapbiomas?.subcriterio_b_b_iii.includes('RESPALDADO') ? 'Respaldado' : 'Evaluado'}
+                {mapbiomas?.subcriterio_b_b_iii.toLowerCase().includes('respaldado') ? 'Respaldado' : 'Evaluado'}
               </dd>
             </div>
           </dl>

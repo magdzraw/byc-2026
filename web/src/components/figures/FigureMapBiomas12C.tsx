@@ -208,7 +208,7 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Mapa Estático 12C — Cobertura {diagnostic.anio_fin}, Contorno EOO y Amenazas Espaciales — {species}
+            Mapa Estático 12C. Cobertura {diagnostic.anio_fin}, Contorno EOO y Amenazas Espaciales ({species})
           </h3>
           <p className="text-xs text-slate-500">
             Lámina cartográfica de dos paneles (a: cobertura 30 m y % bosque nativo; b: pérdida 1999–2024, incendios 2013–2025 y % quemado).
