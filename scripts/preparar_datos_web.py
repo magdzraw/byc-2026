@@ -353,6 +353,47 @@ def convertir_cogs(rasters_dir: Path, descargar_si_falta: bool = False) -> None:
     (OUT_COG / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(f"OK manifest.json generado para {len(manifest)} especies.")
 
+    # Copiar o descargar (si existe en Release 'mapbiomas') el COG regional de amenazas Centro-Sur
+    reg_cog_src = rasters_dir / "mapbiomas_centro_sur_amenazas_cog.tif"
+    reg_cog_dst = OUT_COG / "mapbiomas_centro_sur_amenazas_cog.tif"
+    if not reg_cog_src.exists() and descargar_si_falta:
+        try:
+            url_reg = f"{URL_RELEASE_BASE}/mapbiomas_centro_sur_amenazas_cog.tif"
+            print(f"Descargando COG regional {url_reg}...")
+            urllib.request.urlretrieve(url_reg, reg_cog_src)
+        except Exception as exc:
+            print(f"Aviso: COG regional no encontrado en Release ({exc}); la web usará vistas 30 m por especie.")
+    if reg_cog_src.exists() and not reg_cog_dst.exists():
+        shutil.copy2(reg_cog_src, reg_cog_dst)
+    if reg_cog_dst.exists() and not (OUT_COG / "regional_manifest.json").exists():
+        with rasterio.open(reg_cog_dst) as chk:
+            reg_meta = {
+                "file": reg_cog_dst.name,
+                "size_mb": round(reg_cog_dst.stat().st_size / 1e6, 2),
+                "scale_m": 90.0,
+                "bounds": [round(float(x), 6) for x in chk.bounds],
+                "width": chk.width,
+                "height": chk.height,
+                "bands": ["fuego_freq", "fuego_ult_off2000", "amenaza_lulc", "lulc_2024", "region_id"],
+                "regions": [
+                    {"id": 1, "gadm_name": "Maule", "label": "Región del Maule"},
+                    {"id": 2, "gadm_name": "Ñuble", "label": "Región de Ñuble"},
+                    {"id": 3, "gadm_name": "Bío-Bío", "label": "Región del Biobío"},
+                    {"id": 4, "gadm_name": "Araucanía", "label": "Región de La Araucanía"},
+                    {"id": 5, "gadm_name": "LosRíos", "label": "Región de Los Ríos"},
+                    {"id": 6, "gadm_name": "LosLagos", "label": "Región de Los Lagos"},
+                ],
+                "species_regions": {
+                    "ruil": [1, 2],
+                    "queule": [1, 2, 3],
+                    "lleuque": [1, 2, 3, 4],
+                    "araucaria": [3, 4, 5],
+                    "alerce": [5, 6],
+                },
+            }
+        (OUT_COG / "regional_manifest.json").write_text(json.dumps(reg_meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"OK regional_manifest.json generado ({reg_meta['size_mb']} MB)")
+
 
 def copiar_ejemplo_lleuque() -> None:
     """Copia el ejemplo público de Lleuque (Results_lleuque.zip) a web/public/data/ejemplos/."""

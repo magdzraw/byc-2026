@@ -286,6 +286,12 @@ export interface MapBiomasDiagnostic {
     height: number;
     lulc_rgba: Uint8ClampedArray;
     amenazas_rgba: Uint8ClampedArray;
+    fuego_rgba?: Uint8ClampedArray;
+    loss_rgba?: Uint8ClampedArray;
+    plantaciones_rgba?: Uint8ClampedArray;
+    agro_urb_rgba?: Uint8ClampedArray;
+    regional_scope?: 'species_regions' | 'all_centro_sur' | 'species_bbox';
+    regiones_cubiertas?: string[];
     tiene_loss: boolean;
     tiene_fuego: boolean;
   };

@@ -23,6 +23,207 @@ export interface CogManifestEntry {
   height: number;
 }
 
+export interface RegionalManifest {
+  file: string;
+  size_mb: number;
+  scale_m: number;
+  bounds: [number, number, number, number];
+  width: number;
+  height: number;
+  bands: string[];
+  regions: { id: number; gadm_name: string; label: string }[];
+  species_regions: Record<string, number[]>;
+}
+
+/**
+ * Carga las capas regionales completas (Fuego Col. 1, Pérdida BN 1999–2024, Plantaciones 2024,
+ * Presión Agro/Urbana 2024 y Cobertura 2024) desde el COG regional centro-sur recortado exactamente
+ * a los límites administrativos de las regiones de la especie (o las 6 regiones completas).
+ */
+export async function loadRegionalThreatLayers(
+  cogBaseUrl: string,
+  species: SpeciesKey,
+  scope: 'species_regions' | 'all_centro_sur' = 'species_regions'
+): Promise<NonNullable<MapBiomasDiagnostic['raster_preview']> | null> {
+  try {
+    const manRes = await fetch(`${cogBaseUrl}/regional_manifest.json`);
+    if (!manRes.ok) return null;
+    const man: RegionalManifest = await manRes.json();
+
+    const allowedIds = new Set<number>(
+      scope === 'all_centro_sur'
+        ? man.regions.map((r) => r.id)
+        : man.species_regions[species.toLowerCase()] ?? man.regions.map((r) => r.id)
+    );
+    const regionesCubiertas = man.regions.filter((r) => allowedIds.has(r.id)).map((r) => r.label);
+
+    const tiff = await fromUrl(`${cogBaseUrl}/${man.file}`);
+    const img0 = await tiff.getImage(0);
+    const [rx0, ry0, rx1, ry1] = img0.getBoundingBox();
+    const rW = img0.getWidth();
+    const rH = img0.getHeight();
+
+    // Resolución de visualización nítida (~1200 px en eje mayor) usando overviews COG vía HTTP Range
+    const maxDim = scope === 'all_centro_sur' ? 1280 : 1200;
+    const sc = Math.min(1, maxDim / Math.max(rW, rH));
+    const pw = Math.max(128, Math.round(rW * sc));
+    const ph = Math.max(128, Math.round(rH * sc));
+
+    // Bandas: 0=fuego_freq, 2=amenaza_lulc, 3=lulc_2024, 4=region_id
+    const ras = (await tiff.readRasters({
+      samples: [0, 2, 3, 4],
+      width: pw,
+      height: ph,
+      interleave: false,
+    })) as Uint8Array[];
+
+    const bFuego = ras[0];
+    const bAmen = ras[1];
+    const bLulc24 = ras[2];
+    const bReg = ras[3];
+
+    // Encontrar sub-ventana exacta (en píxeles de la vista previa) que contiene las regiones activas
+    let minCol = pw, maxCol = -1, minRow = ph, maxRow = -1;
+    for (let r = 0; r < ph; r++) {
+      const off = r * pw;
+      for (let c = 0; c < pw; c++) {
+        if (allowedIds.has(bReg[off + c])) {
+          if (c < minCol) minCol = c;
+          if (c > maxCol) maxCol = c;
+          if (r < minRow) minRow = r;
+          if (r > maxRow) maxRow = r;
+        }
+      }
+    }
+    if (maxCol < minCol || maxRow < minRow) return null;
+
+    // Añadir 2 px de margen limpio
+    minCol = Math.max(0, minCol - 2);
+    maxCol = Math.min(pw - 1, maxCol + 2);
+    minRow = Math.max(0, minRow - 2);
+    maxRow = Math.min(ph - 1, maxRow + 2);
+    const cw = maxCol - minCol + 1;
+    const ch = maxRow - minRow + 1;
+    const nPix = cw * ch;
+
+    const dx = (rx1 - rx0) / pw;
+    const dy = (ry1 - ry0) / ph;
+    const cropBounds: [number, number, number, number] = [
+      rx0 + minCol * dx,
+      ry1 - (maxRow + 1) * dy,
+      rx0 + (maxCol + 1) * dx,
+      ry1 - minRow * dy,
+    ];
+
+    const fuegoRgba = new Uint8ClampedArray(nPix * 4);
+    const lossRgba = new Uint8ClampedArray(nPix * 4);
+    const pfRgba = new Uint8ClampedArray(nPix * 4);
+    const agroUrbRgba = new Uint8ClampedArray(nPix * 4);
+    const lulcRgba = new Uint8ClampedArray(nPix * 4);
+    const amenCompRgba = new Uint8ClampedArray(nPix * 4);
+
+    let tieneLoss = false;
+    let tieneFuego = false;
+
+    for (let rr = 0; rr < ch; rr++) {
+      const srcRowOff = (minRow + rr) * pw;
+      const dstRowOff = rr * cw;
+      for (let cc = 0; cc < cw; cc++) {
+        const sIdx = srcRowOff + (minCol + cc);
+        const rid = bReg[sIdx];
+        if (!allowedIds.has(rid)) continue;
+
+        const o = (dstRowOff + cc) * 4;
+        const fq = bFuego[sIdx];
+        const am = bAmen[sIdx];
+        const cls = bLulc24[sIdx];
+
+        // 1. Capa independiente: Incendios MapBiomas Fuego Col. 1 (2013-2025)
+        if (fq > 0) {
+          tieneFuego = true;
+          if (fq >= 3) {
+            fuegoRgba[o] = 153; fuegoRgba[o + 1] = 0; fuegoRgba[o + 2] = 36; fuegoRgba[o + 3] = 250;
+          } else if (fq === 2) {
+            fuegoRgba[o] = 220; fuegoRgba[o + 1] = 30; fuegoRgba[o + 2] = 38; fuegoRgba[o + 3] = 242;
+          } else {
+            fuegoRgba[o] = 255; fuegoRgba[o + 1] = 82; fuegoRgba[o + 2] = 28; fuegoRgba[o + 3] = 228;
+          }
+        }
+
+        // 2. Capa independiente: Pérdida de Bosque Nativo (1999-2024)
+        if (am === 1) {
+          tieneLoss = true;
+          // BN -> Plantaciones (ámbar intenso)
+          lossRgba[o] = 245; lossRgba[o + 1] = 158; lossRgba[o + 2] = 11; lossRgba[o + 3] = 230;
+        } else if (am === 2) {
+          tieneLoss = true;
+          // BN -> Matorral / Agro / Urbano (amarillo dorado)
+          lossRgba[o] = 251; lossRgba[o + 1] = 191; lossRgba[o + 2] = 36; lossRgba[o + 3] = 205;
+        }
+
+        // 3. Capa independiente: Plantaciones Forestales (2024, clase 9)
+        if (cls === 9) {
+          pfRgba[o] = 168; pfRgba[o + 1] = 85; pfRgba[o + 2] = 247; pfRgba[o + 3] = 148;
+        }
+
+        // 4. Capa independiente: Presión Agropecuaria / Urbana (2024)
+        if (am === 4) {
+          agroUrbRgba[o] = 226; agroUrbRgba[o + 1] = 160; agroUrbRgba[o + 2] = 190; agroUrbRgba[o + 3] = 135;
+        }
+
+        // 5. Capa completa LULC 2024 (paleta editorial MapBiomas)
+        if (cls === 3 || cls === 59 || cls === 60 || cls === 67) {
+          lulcRgba[o] = 46; lulcRgba[o + 1] = 133; lulcRgba[o + 2] = 85; lulcRgba[o + 3] = 215;
+        } else if (cls === 9) {
+          lulcRgba[o] = 158; lulcRgba[o + 1] = 123; lulcRgba[o + 2] = 66; lulcRgba[o + 3] = 205;
+        } else if (cls === 66) {
+          lulcRgba[o] = 212; lulcRgba[o + 1] = 200; lulcRgba[o + 2] = 163; lulcRgba[o + 3] = 175;
+        } else if (cls === 14 || cls === 15 || cls === 18) {
+          lulcRgba[o] = 229; lulcRgba[o + 1] = 197; lulcRgba[o + 2] = 213; lulcRgba[o + 3] = 175;
+        } else if (cls === 22 || cls === 23 || cls === 24 || cls === 25 || cls === 61) {
+          lulcRgba[o] = 209; lulcRgba[o + 1] = 102; lulcRgba[o + 2] = 88; lulcRgba[o + 3] = 205;
+        } else if (cls === 33) {
+          lulcRgba[o] = 140; lulcRgba[o + 1] = 185; lulcRgba[o + 2] = 212; lulcRgba[o + 3] = 175;
+        } else if (cls !== 0 && cls !== 27) {
+          lulcRgba[o] = 185; lulcRgba[o + 1] = 206; lulcRgba[o + 2] = 210; lulcRgba[o + 3] = 155;
+        }
+
+        // 6. Compuesto editorial para Mapa Estático 12C (BN persistente + Pérdida BN + Fuego)
+        if (am === 5) {
+          amenCompRgba[o] = 196; amenCompRgba[o + 1] = 222; amenCompRgba[o + 2] = 199; amenCompRgba[o + 3] = 195;
+        }
+        if (am === 1 || am === 2) {
+          amenCompRgba[o] = 217; amenCompRgba[o + 1] = 140; amenCompRgba[o + 2] = 33; amenCompRgba[o + 3] = 235;
+        }
+        if (fq >= 2) {
+          amenCompRgba[o] = 127; amenCompRgba[o + 1] = 0; amenCompRgba[o + 2] = 13; amenCompRgba[o + 3] = 245;
+        } else if (fq === 1) {
+          amenCompRgba[o] = 217; amenCompRgba[o + 1] = 72; amenCompRgba[o + 2] = 38; amenCompRgba[o + 3] = 228;
+        }
+      }
+    }
+
+    return {
+      bounds: cropBounds,
+      width: cw,
+      height: ch,
+      lulc_rgba: lulcRgba,
+      amenazas_rgba: amenCompRgba,
+      fuego_rgba: fuegoRgba,
+      loss_rgba: lossRgba,
+      plantaciones_rgba: pfRgba,
+      agro_urb_rgba: agroUrbRgba,
+      regional_scope: scope,
+      regiones_cubiertas: regionesCubiertas,
+      tiene_loss: tieneLoss,
+      tiene_fuego: tieneFuego,
+    };
+  } catch (err) {
+    console.warn('COG regional no disponible, usando vista de especie:', err);
+    return null;
+  }
+}
+
 // Punto-en-polígono ray-casting rápido en WGS84 para asignar comuna chilena a cada localidad
 function pointInRing(lon: number, lat: number, ring: number[][]): boolean {
   let inside = false;
@@ -432,59 +633,89 @@ export async function runMapBiomasDiagnostic(params: {
           ];
         }
 
-        // 3. Leer overview COG para renderizar capa 30 m en MapLibre GL y Mapa Estático 12C (~1-2 MB)
-        onStatus?.('Generando capas cartográficas COG (cobertura 2024 y cicatrices de fuego)...');
-        const maxDim = 960;
-        const scale = Math.min(1, maxDim / Math.max(rWidth, rHeight));
-        const pw = Math.max(64, Math.round(rWidth * scale));
-        const ph = Math.max(64, Math.round(rHeight * scale));
+        // 3. Cargar capas cartográficas regionales completas (sin recortes rectangulares parciales),
+        //    con respaldo automático al overview del COG 30 m de la especie o GeoTIFF local
+        onStatus?.('Generando capas regionales de Fuego Col. 1 y amenazas MapBiomas...');
+        const regionalPreview = !customLulcFile
+          ? await loadRegionalThreatLayers(cogBaseUrl, species, 'species_regions')
+          : null;
 
-        // readRasters en GeoTIFF selecciona automáticamente el nivel de overview más eficiente
-        const ovL = (await tiffLulc.readRasters({
-          samples: nBands >= 2 ? [0, nBands - 1] : [0],
-          width: pw,
-          height: ph,
-          interleave: false,
-        })) as Uint8Array[];
-        const lulcIni = ovL[0];
-        const lulcFin = nBands >= 2 ? ovL[1] : ovL[0];
+        if (regionalPreview) {
+          rasterPreview = regionalPreview;
+        } else {
+          const maxDim = 960;
+          const scale = Math.min(1, maxDim / Math.max(rWidth, rHeight));
+          const pw = Math.max(64, Math.round(rWidth * scale));
+          const ph = Math.max(64, Math.round(rHeight * scale));
 
-        let fuegoFreqOv: Uint8Array | undefined = undefined;
-        if (tiffFuego) {
-          const ovF = (await tiffFuego.readRasters({
-            samples: [0],
+          const ovL = (await tiffLulc.readRasters({
+            samples: nBands >= 2 ? [0, nBands - 1] : [0],
             width: pw,
             height: ph,
             interleave: false,
           })) as Uint8Array[];
-          fuegoFreqOv = ovF[0];
-        }
+          const lulcIni = ovL[0];
+          const lulcFin = nBands >= 2 ? ovL[1] : ovL[0];
 
-        const rgbaLulc = await renderMapBiomasRgbaWasm(lulcIni, lulcFin, undefined, 0);
-        const rgbaAmen = await renderMapBiomasRgbaWasm(lulcIni, lulcFin, fuegoFreqOv, 1);
-
-        let tieneLoss = false;
-        let tieneFuego = false;
-        for (let idx = 0; idx < lulcFin.length; idx++) {
-          const cf = lulcFin[idx];
-          if (!tieneLoss && (lulcIni[idx] === 3 || lulcIni[idx] === 59 || lulcIni[idx] === 60 || lulcIni[idx] === 67) && cf !== 0 && cf !== 27 && cf !== 3 && cf !== 59 && cf !== 60 && cf !== 67) {
-            tieneLoss = true;
+          let fuegoFreqOv: Uint8Array | undefined = undefined;
+          if (tiffFuego) {
+            const ovF = (await tiffFuego.readRasters({
+              samples: [0],
+              width: pw,
+              height: ph,
+              interleave: false,
+            })) as Uint8Array[];
+            fuegoFreqOv = ovF[0];
           }
-          if (!tieneFuego && fuegoFreqOv && fuegoFreqOv[idx] > 0 && cf !== 0 && cf !== 27 && cf !== 33) {
-            tieneFuego = true;
-          }
-          if (tieneLoss && tieneFuego) break;
-        }
 
-        rasterPreview = {
-          bounds: [rx0, ry0, rx1, ry1],
-          width: pw,
-          height: ph,
-          lulc_rgba: new Uint8ClampedArray(rgbaLulc.buffer, rgbaLulc.byteOffset, rgbaLulc.byteLength),
-          amenazas_rgba: new Uint8ClampedArray(rgbaAmen.buffer, rgbaAmen.byteOffset, rgbaAmen.byteLength),
-          tiene_loss: tieneLoss,
-          tiene_fuego: tieneFuego,
-        };
+          const rgbaLulc = await renderMapBiomasRgbaWasm(lulcIni, lulcFin, undefined, 0);
+          const rgbaAmen = await renderMapBiomasRgbaWasm(lulcIni, lulcFin, fuegoFreqOv, 1);
+
+          // Construir también capas separadas de fuego y pérdida desde el COG de la especie
+          const fuegoSep = new Uint8ClampedArray(lulcFin.length * 4);
+          const lossSep = new Uint8ClampedArray(lulcFin.length * 4);
+          const pfSep = new Uint8ClampedArray(lulcFin.length * 4);
+          let tieneLoss = false;
+          let tieneFuego = false;
+
+          for (let idx = 0; idx < lulcFin.length; idx++) {
+            const ci = lulcIni[idx];
+            const cf = lulcFin[idx];
+            const o = idx * 4;
+            const isBnIni = ci === 3 || ci === 59 || ci === 60 || ci === 67;
+            const isBnFin = cf === 3 || cf === 59 || cf === 60 || cf === 67;
+            if (isBnIni && cf !== 0 && cf !== 27 && !isBnFin) {
+              tieneLoss = true;
+              lossSep[o] = 245; lossSep[o + 1] = 158; lossSep[o + 2] = 11; lossSep[o + 3] = 228;
+            }
+            if (cf === 9) {
+              pfSep[o] = 168; pfSep[o + 1] = 85; pfSep[o + 2] = 247; pfSep[o + 3] = 148;
+            }
+            if (fuegoFreqOv && fuegoFreqOv[idx] > 0 && cf !== 0 && cf !== 27 && cf !== 33) {
+              tieneFuego = true;
+              const fq = fuegoFreqOv[idx];
+              if (fq >= 2) {
+                fuegoSep[o] = 220; fuegoSep[o + 1] = 30; fuegoSep[o + 2] = 38; fuegoSep[o + 3] = 245;
+              } else {
+                fuegoSep[o] = 255; fuegoSep[o + 1] = 82; fuegoSep[o + 2] = 28; fuegoSep[o + 3] = 228;
+              }
+            }
+          }
+
+          rasterPreview = {
+            bounds: [rx0, ry0, rx1, ry1],
+            width: pw,
+            height: ph,
+            lulc_rgba: new Uint8ClampedArray(rgbaLulc.buffer, rgbaLulc.byteOffset, rgbaLulc.byteLength),
+            amenazas_rgba: new Uint8ClampedArray(rgbaAmen.buffer, rgbaAmen.byteOffset, rgbaAmen.byteLength),
+            fuego_rgba: fuegoSep,
+            loss_rgba: lossSep,
+            plantaciones_rgba: pfSep,
+            regional_scope: 'species_bbox',
+            tiene_loss: tieneLoss,
+            tiene_fuego: tieneFuego,
+          };
+        }
       }
     } catch (err) {
       console.warn('COG 30 m no disponible; usando estadísticas comunales Col. 2.0:', err);

@@ -26,7 +26,7 @@ import { SPECIES_CATALOG } from './lib/speciesConfig';
 import { fetchAndCurateSpeciesGbif, fetchCompanionFloraGbif, type GbifCurationReport } from './lib/gbif';
 import { parseCustomCoordinatesCsv } from './lib/parsers';
 import { computeBiodiversityWasm, computeEooAooWasm } from './lib/workerPool';
-import { runMapBiomasDiagnostic } from './lib/mapbiomasCog';
+import { loadRegionalThreatLayers, runMapBiomasDiagnostic } from './lib/mapbiomasCog';
 import { buildQgisGeoPackage } from './lib/gpkgExport';
 import { downloadBlob, downloadCsv } from './lib/exportUtils';
 import { InteractiveMap } from './components/InteractiveMap';
@@ -65,6 +65,7 @@ export default function App() {
   const [bufferRadiusM, setBufferRadiusM] = useState(7500);
   const [maxFloraRecords, setMaxFloraRecords] = useState(900);
   const [useCog30m, setUseCog30m] = useState(true);
+  const [regionalScope, setRegionalScope] = useState<'species_regions' | 'all_centro_sur'>('species_regions');
 
   // Archivos personalizados opcionales
   const [customLocalities, setCustomLocalities] = useState<LocalityPoint[] | null>(null);
@@ -260,6 +261,15 @@ export default function App() {
     setConsensus(null);
     setSelectedLocIndex(0);
     runFullPipeline(sp, coordsCatalog[sp], null);
+  };
+
+  const handleRegionalScopeChange = async (newScope: 'species_regions' | 'all_centro_sur') => {
+    setRegionalScope(newScope);
+    if (!mapbiomas) return;
+    const updatedPreview = await loadRegionalThreatLayers(`${import.meta.env.BASE_URL}cog`, species, newScope);
+    if (updatedPreview) {
+      setMapbiomas((prev) => (prev ? { ...prev, raster_preview: updatedPreview } : prev));
+    }
   };
 
   const handleScaleSwitch = (sc: EvaluationScale) => {
@@ -528,8 +538,11 @@ export default function App() {
             biodiversity={biodiversity}
             consensus={consensus}
             mapbiomas={mapbiomas}
+            regionesGeo={regionesGeo}
             bufferRadiusM={bufferRadiusM}
             theme={theme}
+            regionalScope={regionalScope}
+            onRegionalScopeChange={handleRegionalScopeChange}
             selectedLocalityCode={selectedLocalityCode}
             onSelectLocality={handleSelectLocalityByCode}
             onOpenLocalityDetail={() => setRightPanelOpen(true)}

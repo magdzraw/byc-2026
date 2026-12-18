@@ -21,8 +21,11 @@ interface Props {
   biodiversity: BiodiversityResult | null;
   consensus: ConsensusResult | null;
   mapbiomas: MapBiomasDiagnostic | null;
+  regionesGeo?: any;
   bufferRadiusM: number;
   theme: MapTheme;
+  regionalScope?: 'species_regions' | 'all_centro_sur';
+  onRegionalScopeChange?: (scope: 'species_regions' | 'all_centro_sur') => void;
   selectedLocalityCode: string | null;
   onSelectLocality: (code: string) => void;
   onOpenLocalityDetail?: () => void;
@@ -142,8 +145,11 @@ export const InteractiveMap: React.FC<Props> = ({
   biodiversity,
   consensus,
   mapbiomas,
+  regionesGeo,
   bufferRadiusM,
   theme,
+  regionalScope = 'species_regions',
+  onRegionalScopeChange,
   selectedLocalityCode,
   onSelectLocality,
   onOpenLocalityDetail,
@@ -161,12 +167,15 @@ export const InteractiveMap: React.FC<Props> = ({
   const [showMiniCard, setShowMiniCard] = useState(true);
   const [scaleBarKm, setScaleBarKm] = useState<number>(200);
   const [layers, setLayers] = useState({
+    fuego: true,
+    lossBn: true,
+    plantaciones: false,
+    agroUrb: false,
+    rasterLulc: false,
     eoo: true,
     aoo: true,
     occurrences: true,
     biodiversity: false,
-    rasterLulc: false,
-    rasterAmenazas: true,
     buffersMb: true,
     pies: true,
   });
@@ -305,22 +314,43 @@ export const InteractiveMap: React.FC<Props> = ({
       if (map.getSource(sourceId)) map.removeSource(sourceId);
     };
 
-    // 1. Ráster MapBiomas 30 m
+    // 0. Contorno administrativo sutil de las regiones chilenas
+    removeIfExists(['reg-outline'], 'reg-src');
+    if (regionesGeo?.features?.length) {
+      map.addSource('reg-src', { type: 'geojson', data: regionesGeo });
+      map.addLayer({
+        id: 'reg-outline',
+        type: 'line',
+        source: 'reg-src',
+        paint: {
+          'line-color': basemap === 'darkRelief' ? 'rgba(255,255,255,0.22)' : 'rgba(20,34,30,0.28)',
+          'line-width': 0.9,
+        },
+      });
+    }
+
+    // 1. Capas base ráster regionales (Cobertura 2024, Agro/Urbano, Plantaciones) — por debajo de EOO y Fuego
     removeIfExists(['mb-lulc-layer'], 'mb-lulc-src');
-    removeIfExists(['mb-amen-layer'], 'mb-amen-src');
+    removeIfExists(['mb-agro-layer'], 'mb-agro-src');
+    removeIfExists(['mb-pf-layer'], 'mb-pf-src');
+    removeIfExists(['mb-loss-layer'], 'mb-loss-src');
+    removeIfExists(['mb-fuego-layer'], 'mb-fuego-src');
+
     const rp = mapbiomas?.raster_preview;
-    if (rp) {
-      const [x0, y0, x1, y1] = rp.bounds;
-      const coords: [[number, number], [number, number], [number, number], [number, number]] = [
-        [x0, y1],
-        [x1, y1],
-        [x1, y0],
-        [x0, y0],
-      ];
+    const imgCoords: [[number, number], [number, number], [number, number], [number, number]] | null = rp
+      ? [
+          [rp.bounds[0], rp.bounds[3]],
+          [rp.bounds[2], rp.bounds[3]],
+          [rp.bounds[2], rp.bounds[1]],
+          [rp.bounds[0], rp.bounds[1]],
+        ]
+      : null;
+
+    if (rp && imgCoords) {
       map.addSource('mb-lulc-src', {
         type: 'image',
         url: rgbaToDataUrl(rp.lulc_rgba, rp.width, rp.height),
-        coordinates: coords,
+        coordinates: imgCoords,
       });
       map.addLayer({
         id: 'mb-lulc-layer',
@@ -330,18 +360,35 @@ export const InteractiveMap: React.FC<Props> = ({
         paint: { 'raster-opacity': 0.72, 'raster-resampling': 'nearest' },
       });
 
-      map.addSource('mb-amen-src', {
-        type: 'image',
-        url: rgbaToDataUrl(rp.amenazas_rgba, rp.width, rp.height),
-        coordinates: coords,
-      });
-      map.addLayer({
-        id: 'mb-amen-layer',
-        type: 'raster',
-        source: 'mb-amen-src',
-        layout: { visibility: layers.rasterAmenazas ? 'visible' : 'none' },
-        paint: { 'raster-opacity': basemap === 'darkRelief' ? 0.76 : 0.80, 'raster-resampling': 'nearest' },
-      });
+      if (rp.agro_urb_rgba) {
+        map.addSource('mb-agro-src', {
+          type: 'image',
+          url: rgbaToDataUrl(rp.agro_urb_rgba, rp.width, rp.height),
+          coordinates: imgCoords,
+        });
+        map.addLayer({
+          id: 'mb-agro-layer',
+          type: 'raster',
+          source: 'mb-agro-src',
+          layout: { visibility: layers.agroUrb ? 'visible' : 'none' },
+          paint: { 'raster-opacity': 0.78, 'raster-resampling': 'nearest' },
+        });
+      }
+
+      if (rp.plantaciones_rgba) {
+        map.addSource('mb-pf-src', {
+          type: 'image',
+          url: rgbaToDataUrl(rp.plantaciones_rgba, rp.width, rp.height),
+          coordinates: imgCoords,
+        });
+        map.addLayer({
+          id: 'mb-pf-layer',
+          type: 'raster',
+          source: 'mb-pf-src',
+          layout: { visibility: layers.plantaciones ? 'visible' : 'none' },
+          paint: { 'raster-opacity': 0.75, 'raster-resampling': 'nearest' },
+        });
+      }
     }
 
     // 2. Hexágonos Flora
@@ -385,7 +432,7 @@ export const InteractiveMap: React.FC<Props> = ({
       });
     }
 
-    // 3. Polígono EOO Terrestre en Naranja Foco (#EA580C — inspiración Geospatial Asset Intelligence)
+    // 3. Polígono EOO Terrestre (relleno muy sutil para NO tapar incendios ni pérdida BN)
     removeIfExists(['eoo-fill', 'eoo-line'], 'eoo-src');
     if (eooAoo && eooAoo.eoo_terrestrial_polys.length > 0) {
       map.addSource('eoo-src', {
@@ -406,7 +453,7 @@ export const InteractiveMap: React.FC<Props> = ({
         layout: { visibility: layers.eoo ? 'visible' : 'none' },
         paint: {
           'fill-color': '#EA580C',
-          'fill-opacity': basemap === 'darkRelief' ? 0.16 : 0.11,
+          'fill-opacity': basemap === 'darkRelief' ? 0.08 : 0.06,
         },
       });
       map.addLayer({
@@ -415,11 +462,44 @@ export const InteractiveMap: React.FC<Props> = ({
         source: 'eoo-src',
         layout: { visibility: layers.eoo ? 'visible' : 'none' },
         paint: {
-          'line-color': '#F97316',
+          'line-color': basemap === 'darkRelief' ? '#FDBA74' : '#1B365D',
           'line-width': 2.0,
           'line-dasharray': [5, 3],
         },
       });
+    }
+
+    // 4. Capas prioritarias de AMENAZAS ENCIMA del EOO: Pérdida BN (1999–2024) + Fuego Col. 1 (2013–2025)
+    if (rp && imgCoords) {
+      if (rp.loss_rgba) {
+        map.addSource('mb-loss-src', {
+          type: 'image',
+          url: rgbaToDataUrl(rp.loss_rgba, rp.width, rp.height),
+          coordinates: imgCoords,
+        });
+        map.addLayer({
+          id: 'mb-loss-layer',
+          type: 'raster',
+          source: 'mb-loss-src',
+          layout: { visibility: layers.lossBn ? 'visible' : 'none' },
+          paint: { 'raster-opacity': 0.85, 'raster-resampling': 'nearest' },
+        });
+      }
+
+      if (rp.fuego_rgba) {
+        map.addSource('mb-fuego-src', {
+          type: 'image',
+          url: rgbaToDataUrl(rp.fuego_rgba, rp.width, rp.height),
+          coordinates: imgCoords,
+        });
+        map.addLayer({
+          id: 'mb-fuego-layer',
+          type: 'raster',
+          source: 'mb-fuego-src',
+          layout: { visibility: layers.fuego ? 'visible' : 'none' },
+          paint: { 'raster-opacity': 0.92, 'raster-resampling': 'nearest' },
+        });
+      }
     }
 
     // 4. Celdas AOO 2×2 km
@@ -605,6 +685,7 @@ export const InteractiveMap: React.FC<Props> = ({
     biodiversity,
     consensus,
     mapbiomas,
+    regionesGeo,
     bufferRadiusM,
     layers,
     basemap,
@@ -721,9 +802,9 @@ export const InteractiveMap: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Menú desplegable de capas y mapa base */}
+        {/* Menú desplegable de capas, alcance regional y mapa base */}
         {showLayerMenu && (
-          <div className="mt-2 w-64 rounded-2xl p-3.5 glass-panel border border-[#D5DDD9] dark:border-white/[0.10] text-xs space-y-3">
+          <div className="mt-2 w-72 max-h-[75vh] overflow-y-auto rounded-2xl p-3.5 glass-panel border border-[#D5DDD9] dark:border-white/[0.10] text-xs space-y-3">
             <div>
               <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98] mb-1.5">Mapa base</div>
               <div className="grid grid-cols-2 gap-1">
@@ -743,17 +824,49 @@ export const InteractiveMap: React.FC<Props> = ({
               </div>
             </div>
 
+            {onRegionalScopeChange && (
+              <div className="pt-2 border-t border-black/10 dark:border-white/10">
+                <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98] mb-1.5">
+                  Cobertura regional de amenazas
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    onClick={() => onRegionalScopeChange('species_regions')}
+                    className={`px-2 py-1.5 rounded-lg text-[10.5px] font-medium transition-colors ${
+                      regionalScope === 'species_regions'
+                        ? 'bg-[#EA580C] text-white'
+                        : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#14221E] dark:text-[#D5DFDC]'
+                    }`}
+                  >
+                    Regiones especie
+                  </button>
+                  <button
+                    onClick={() => onRegionalScopeChange('all_centro_sur')}
+                    className={`px-2 py-1.5 rounded-lg text-[10.5px] font-medium transition-colors ${
+                      regionalScope === 'all_centro_sur'
+                        ? 'bg-[#EA580C] text-white'
+                        : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#14221E] dark:text-[#D5DFDC]'
+                    }`}
+                  >
+                    Centro-Sur (6 reg.)
+                  </button>
+                </div>
+                {mapbiomas?.raster_preview?.regiones_cubiertas && (
+                  <div className="mt-1.5 text-[10px] text-[#546660] dark:text-[#8F9C98] leading-snug">
+                    {mapbiomas.raster_preview.regiones_cubiertas.join(' · ')}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1.5 pt-2 border-t border-black/10 dark:border-white/10">
-              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98]">Capas geoespaciales</div>
+              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98]">Amenazas MapBiomas (regional)</div>
               {[
-                { k: 'eoo' as const, label: 'Área EOO en foco (B1)' },
-                { k: 'aoo' as const, label: 'Celdas AOO 2×2 km (B2)' },
-                { k: 'occurrences' as const, label: 'Ocurrencias GBIF + CSV' },
-                { k: 'biodiversity' as const, label: 'Hexágonos flora (Shannon)' },
-                { k: 'rasterLulc' as const, label: 'MapBiomas 30 m (2024)', disabled: !mapbiomas?.raster_preview },
-                { k: 'rasterAmenazas' as const, label: 'Pérdida BN + Fuego 30 m', disabled: !mapbiomas?.raster_preview },
-                { k: 'buffersMb' as const, label: `Buffers ${bufferRadiusM / 1000} km (tasa r)` },
-                { k: 'pies' as const, label: consensus ? `Ancestría (K=${consensus.k})` : 'Localidades muestreo' },
+                { k: 'fuego' as const, label: 'Incendios 2013–2025 (Fuego Col. 1)', color: '#FF521C', disabled: !mapbiomas?.raster_preview?.fuego_rgba },
+                { k: 'lossBn' as const, label: 'Pérdida Bosque Nativo (1999–2024)', color: '#F59E0B', disabled: !mapbiomas?.raster_preview?.loss_rgba },
+                { k: 'plantaciones' as const, label: 'Plantaciones Forestales (2024)', color: '#A855F7', disabled: !mapbiomas?.raster_preview?.plantaciones_rgba },
+                { k: 'agroUrb' as const, label: 'Presión Agro / Urbana (2024)', color: '#E2A0BE', disabled: !mapbiomas?.raster_preview?.agro_urb_rgba },
+                { k: 'rasterLulc' as const, label: 'Cobertura completa 2024', color: '#2E8555', disabled: !mapbiomas?.raster_preview },
               ].map((item) => (
                 <label
                   key={item.k}
@@ -766,15 +879,32 @@ export const InteractiveMap: React.FC<Props> = ({
                     onChange={() => toggleLayer(item.k)}
                     className="rounded border-slate-400 accent-[#EA580C]"
                   />
+                  <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: item.color }} />
                   <span className="text-[#14221E] dark:text-[#E2EAE7]">{item.label}</span>
                 </label>
               ))}
             </div>
 
-            <div className="pt-2 border-t border-black/10 dark:border-white/10 text-[10.5px] text-[#546660] dark:text-[#8F9C98] space-y-1">
-              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-sm bg-[#EA580C]" /> EOO en foco / pérdida rápida</div>
-              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-sm bg-[#EF8A62]" /> Pérdida moderada (−1,0 a −0,2)</div>
-              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-sm bg-[#2D8653]" /> Bosque nativo estable</div>
+            <div className="space-y-1.5 pt-2 border-t border-black/10 dark:border-white/10">
+              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98]">Capas UICN / Biodiversidad</div>
+              {[
+                { k: 'eoo' as const, label: 'Contorno EOO oficial (B1)' },
+                { k: 'aoo' as const, label: 'Celdas AOO 2×2 km (B2)' },
+                { k: 'buffersMb' as const, label: `Buffers ${bufferRadiusM / 1000} km (tasa r)` },
+                { k: 'occurrences' as const, label: 'Ocurrencias GBIF + CSV' },
+                { k: 'biodiversity' as const, label: 'Hexágonos flora (Shannon)' },
+                { k: 'pies' as const, label: consensus ? `Ancestría (K=${consensus.k})` : 'Localidades muestreo' },
+              ].map((item) => (
+                <label key={item.k} className="flex items-center gap-2 cursor-pointer py-0.5">
+                  <input
+                    type="checkbox"
+                    checked={layers[item.k]}
+                    onChange={() => toggleLayer(item.k)}
+                    className="rounded border-slate-400 accent-[#1E6B47]"
+                  />
+                  <span className="text-[#14221E] dark:text-[#E2EAE7]">{item.label}</span>
+                </label>
+              ))}
             </div>
           </div>
         )}
