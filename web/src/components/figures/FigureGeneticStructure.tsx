@@ -87,20 +87,32 @@ export const FigureGeneticStructure: React.FC<Props> = ({
   const K = consensus.k;
   const colors = CLUSTER_PALETTE.slice(0, K);
 
-  // Emparejar poblaciones con coordenadas y ordenar Norte a Sur
-  const popGeo = useMemo(() => {
+  // Emparejar poblaciones con coordenadas reales y ordenar Norte a Sur (sin inventar coordenadas falsas)
+  const { popGeo, unmatchedNames } = useMemo(() => {
     const byCode = new Map(localities.map((l) => [l.codigo.toUpperCase(), l]));
-    return consensus.populations
-      .map((p, idx) => {
-        const loc = byCode.get(p.pop_name.toUpperCase()) ?? localities[idx];
-        return {
-          ...p,
-          lat: loc?.lat ?? -37.0 - idx * 0.15,
-          lon: loc?.lon ?? -72.0,
-          referencia: loc?.referencia ?? p.pop_name,
-        };
-      })
-      .sort((a, b) => b.lat - a.lat);
+    const isGenericPopLabels = consensus.populations.every((p) => /^P\d+$/i.test(p.pop_name));
+    const allowPositionalFallback = isGenericPopLabels && consensus.populations.length === localities.length;
+
+    const unmatched: string[] = [];
+    const mapped = consensus.populations.map((p, idx) => {
+      const loc = byCode.get(p.pop_name.toUpperCase()) ?? (allowPositionalFallback ? localities[idx] : undefined);
+      if (!loc) unmatched.push(p.pop_name);
+      return {
+        ...p,
+        hasCoord: Boolean(loc),
+        lat: loc?.lat ?? NaN,
+        lon: loc?.lon ?? NaN,
+        referencia: loc?.referencia ?? p.pop_name,
+      };
+    });
+
+    mapped.sort((a, b) => {
+      if (a.hasCoord && b.hasCoord) return b.lat - a.lat;
+      if (a.hasCoord) return -1;
+      if (b.hasCoord) return 1;
+      return a.pop_index - b.pop_index;
+    });
+    return { popGeo: mapped, unmatchedNames: unmatched };
   }, [consensus, localities]);
 
   // Dimensiones globales editoriales (1320 x 660 px -> 300 dpi ~ 4125 x 2062 px)
@@ -116,10 +128,13 @@ export const FigureGeneticStructure: React.FC<Props> = ({
 
   // Proyección del mapa en Panel A (con corredores laterales para tortas)
   const mapLayout = useMemo(() => {
-    const lats = popGeo.map((p) => p.lat);
-    const lons = popGeo.map((p) => p.lon);
-    let minLon = Math.min(...lons), maxLon = Math.max(...lons);
-    let minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    const geoPops = popGeo.filter((p) => p.hasCoord);
+    const lats = geoPops.length > 0 ? geoPops.map((p) => p.lat) : localities.map((l) => l.lat);
+    const lons = geoPops.length > 0 ? geoPops.map((p) => p.lon) : localities.map((l) => l.lon);
+    let minLon = lons.length ? Math.min(...lons) : -73.5;
+    let maxLon = lons.length ? Math.max(...lons) : -71.0;
+    let minLat = lats.length ? Math.min(...lats) : -39.0;
+    let maxLat = lats.length ? Math.max(...lats) : -35.0;
     if (eooAoo) {
       for (const poly of eooAoo.eoo_terrestrial_polys) {
         for (const pt of poly[0] ?? []) {
@@ -164,20 +179,23 @@ export const FigureGeneticStructure: React.FC<Props> = ({
       }
     }
 
-    // Ubicar tortas en corredores izquierdo/derecho sin solapamiento
+    // Ubicar tortas en corredores izquierdo/derecho sin solapamiento de círculos ni etiquetas
     const medLon = [...lons].sort((a, b) => a - b)[Math.floor(lons.length / 2)] ?? cLon;
-    const leftPops = popGeo.filter((p) => p.lon < medLon);
-    const rightPops = popGeo.filter((p) => p.lon >= medLon);
-    // Equilibrar si un lado queda sobrecargado
-    while (rightPops.length > leftPops.length + 2) {
+    const leftPops = geoPops.filter((p) => p.lon < medLon);
+    const rightPops = geoPops.filter((p) => p.lon >= medLon);
+    while (rightPops.length > leftPops.length + 1) {
       leftPops.push(rightPops.shift()!);
+    }
+    while (leftPops.length > rightPops.length + 1) {
+      rightPops.push(leftPops.shift()!);
     }
     leftPops.sort((a, b) => b.lat - a.lat);
     rightPops.sort((a, b) => b.lat - a.lat);
 
-    const pieR = popGeo.length <= 8 ? 19 : 16;
-    const sep = pieR * 2.55;
-    const leftYs = distributeVertical(leftPops.map((p) => project(p.lon, p.lat)[1]), mapY + 110, mapY + mapH - 55, sep);
+    const maxSide = Math.max(leftPops.length, rightPops.length, 1);
+    const pieR = maxSide <= 4 ? 17.5 : maxSide <= 6 ? 15 : 13;
+    const sep = pieR * 2.95;
+    const leftYs = distributeVertical(leftPops.map((p) => project(p.lon, p.lat)[1]), mapY + 122, mapY + mapH - 64, sep);
     const rightYs = distributeVertical(rightPops.map((p) => project(p.lon, p.lat)[1]), mapY + 34, mapY + mapH - 36, sep);
 
     const pies = [
@@ -295,6 +313,11 @@ export const FigureGeneticStructure: React.FC<Props> = ({
       </div>
 
       <div className="p-3 overflow-x-auto">
+        {unmatchedNames.length > 0 && (
+          <div className="mb-2.5 px-3 py-1.5 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+            Nota cartográfica: {unmatchedNames.length} poblaciones sin coordenadas coincidentes en {species} ({unmatchedNames.join(', ')}) se omiten en el mapa pero se conservan en el panel c.
+          </div>
+        )}
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}

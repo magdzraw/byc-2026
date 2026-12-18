@@ -406,19 +406,19 @@ def convertir_cogs(rasters_dir: Path, descargar_si_falta: bool = False) -> None:
         print(f"OK regional_manifest.json generado ({reg_meta['size_mb']} MB)")
 
 
-def copiar_ejemplo_lleuque() -> None:
-    """Copia el ejemplo público de Lleuque (Results_lleuque.zip) a web/public/data/ejemplos/."""
+def copiar_ejemplos_curso() -> None:
+    """Copia ejemplos moleculares del curso (Results_lleuque.zip y genalex_*.xlsx) a web/public/data/ejemplos/."""
     ej_dir = OUT_DATA / "ejemplos"
     ej_dir.mkdir(parents=True, exist_ok=True)
     src_zip = DATA_DIR / "Results_lleuque.zip"
     if src_zip.exists():
         shutil.copy2(src_zip, ej_dir / "Results_lleuque.zip")
         print("OK copiado Results_lleuque.zip a web/public/data/ejemplos/")
-    # También generar ejemplo genético de Lleuque desde el archivo de curso si existe localmente
-    src_xlsx = REPO_ROOT.parent / "Datos moleculares" / "lleuque.xlsx"
-    if src_xlsx.exists():
-        shutil.copy2(src_xlsx, ej_dir / "genalex_lleuque.xlsx")
-        print("OK copiado genalex_lleuque.xlsx a web/public/data/ejemplos/")
+    src_ej = DATA_DIR / "ejemplos"
+    if src_ej.exists():
+        for fp in sorted(src_ej.glob("genalex_*.xlsx")):
+            shutil.copy2(fp, ej_dir / fp.name)
+            print(f"OK copiado {fp.name} a web/public/data/ejemplos/")
 
 
 def main() -> None:
@@ -432,7 +432,7 @@ def main() -> None:
     preparar_coordenadas()
     map_nombre = preparar_mapbiomas_comunal()
     preparar_vectores_chile(map_nombre)
-    copiar_ejemplo_lleuque()
+    copiar_ejemplos_curso()
     if not args.sin_cog:
         convertir_cogs(args.rasters_dir, descargar_si_falta=args.descargar_release)
 

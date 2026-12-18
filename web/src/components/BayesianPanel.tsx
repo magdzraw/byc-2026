@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Play, Square, Upload, Zap } from 'lucide-react';
 import type {
   ConsensusResult,
@@ -60,7 +60,24 @@ export const BayesianPanel: React.FC<Props> = ({
   const [progress, setProgress] = useState<{ completed: number; total: number; workers: number; elapsedS: number } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showFstMatrix, setShowFstMatrix] = useState<boolean>(false);
+  const [mismatchWarn, setMismatchWarn] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  // Al cambiar la especie seleccionada, limpiar el estado genético previo para no mezclar poblaciones
+  useEffect(() => {
+    abortRef.current?.abort();
+    setRunning(false);
+    setGenotype(null);
+    setSourceLabel('');
+    setDiversity(null);
+    setRuns([]);
+    setPopNames([]);
+    setPopIndices([]);
+    setSelectedK(0);
+    setProgress(null);
+    setErrorMsg(null);
+    setMismatchWarn(null);
+  }, [species]);
 
   const getPopLats = (pNames: string[]) => {
     const byCode = new Map(localities.map((l) => [l.codigo.toUpperCase(), l.lat]));
@@ -69,6 +86,15 @@ export const BayesianPanel: React.FC<Props> = ({
 
   const applyGenotype = async (ds: GenotypeInput, label: string) => {
     setErrorMsg(null);
+    const validCodes = new Set(localities.map((l) => l.codigo.toUpperCase()));
+    const unmatched = ds.pop_names.filter((p) => !validCodes.has(p.toUpperCase()));
+    if (unmatched.length > 0) {
+      setMismatchWarn(
+        `Aviso: ${unmatched.length} de ${ds.pop_names.length} poblaciones del archivo (${unmatched.slice(0, 5).join(', ')}${unmatched.length > 5 ? ', ...' : ''}) no coinciden con las localidades de ${species}. Verifica que el archivo corresponda a la especie seleccionada o carga tu CSV de localidades.`
+      );
+    } else {
+      setMismatchWarn(null);
+    }
     setGenotype(ds);
     setSourceLabel(label);
     setPopNames(ds.pop_names);
@@ -82,11 +108,15 @@ export const BayesianPanel: React.FC<Props> = ({
   const handleLoadExample = async () => {
     try {
       setErrorMsg(null);
-      const res = await fetch(`${import.meta.env.BASE_URL}data/ejemplos/genalex_lleuque.xlsx`);
-      if (!res.ok) throw new Error('No se encontró genalex_lleuque.xlsx en /data/ejemplos/.');
+      const fname = `genalex_${species.toLowerCase()}.xlsx`;
+      const res = await fetch(`${import.meta.env.BASE_URL}data/ejemplos/${fname}`);
+      if (!res.ok) throw new Error(`No se encontró ${fname} en /data/ejemplos/.`);
       const buf = await res.arrayBuffer();
       const ds = parseGenAlExWorkbook(buf);
-      await applyGenotype(ds, 'Ejemplo Lleuque (GenAlEx SSR, 240 ind., 15 loci)');
+      await applyGenotype(
+        ds,
+        `Datos del curso ${species} (${ds.marker_type}, ${ds.sample_ids.length} ind., ${ds.locus_names.length} loci)`
+      );
     } catch (e: any) {
       setErrorMsg(e?.message ?? String(e));
     }
@@ -230,7 +260,7 @@ export const BayesianPanel: React.FC<Props> = ({
               disabled={running}
               className="px-3.5 py-2 text-xs font-medium text-[#1E6B47] dark:text-[#6EE7B7] bg-[#1E6B47]/10 dark:bg-[#1E6B47]/25 border border-[#1E6B47]/30 rounded-xl hover:bg-[#1E6B47]/20 disabled:opacity-50"
             >
-              Cargar ejemplo Lleuque (GenAlEx)
+              Cargar datos del curso ({species})
             </button>
             <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1E6B47] rounded-xl hover:bg-[#165337] cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
@@ -248,6 +278,12 @@ export const BayesianPanel: React.FC<Props> = ({
                 {diversity.n_ind} ind · {diversity.n_loci} loci ({diversity.marker_type}) · {diversity.n_pops} poblaciones · Faltantes: {diversity.missing_pct.toFixed(1)}%
               </span>
             )}
+          </div>
+        )}
+
+        {mismatchWarn && (
+          <div className="mt-3 px-3.5 py-2 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/60 rounded-xl text-xs text-amber-900 dark:text-amber-200">
+            {mismatchWarn}
           </div>
         )}
 
