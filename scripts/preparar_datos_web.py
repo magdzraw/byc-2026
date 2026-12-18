@@ -64,6 +64,22 @@ MB_ALIAS_COMUNAS = {"aysen": "aisen", "paihuano": "paiguano", "marchigue": "marc
 
 ESPECIES = ["alerce", "araucaria", "lleuque", "queule", "ruil"]
 URL_RELEASE_BASE = "https://github.com/magdzraw/byc-2026/releases/download/mapbiomas"
+URL_RELEASE_CANDIDATOS = [
+    "https://github.com/magdzraw/byc-2026/releases/download/mapbiomas",
+    "https://github.com/magdzraw/byc-2026/releases/download/mapiomas",
+]
+
+
+def _descargar_desde_release(nombre_archivo: str, destino: Path) -> bool:
+    for base in URL_RELEASE_CANDIDATOS:
+        url = f"{base}/{nombre_archivo}"
+        try:
+            print(f"Descargando {url}...")
+            urllib.request.urlretrieve(url, destino)
+            return True
+        except Exception as exc:
+            print(f"  No disponible en {url} ({exc})")
+    return False
 
 
 def normalizar_comuna(texto: object) -> str:
@@ -269,10 +285,9 @@ def convertir_cogs(rasters_dir: Path, descargar_si_falta: bool = False) -> None:
         zpath = rasters_dir / f"mapbiomas_{sp}_30m.zip"
         if not zpath.exists():
             if descargar_si_falta:
-                url = f"{URL_RELEASE_BASE}/mapbiomas_{sp}_30m.zip"
-                print(f"Descargando {url}...")
                 rasters_dir.mkdir(parents=True, exist_ok=True)
-                urllib.request.urlretrieve(url, zpath)
+                if not _descargar_desde_release(f"mapbiomas_{sp}_30m.zip", zpath):
+                    raise RuntimeError(f"No se pudo descargar mapbiomas_{sp}_30m.zip desde ningún tag de Release.")
             else:
                 print(f"Omitiendo COG de {sp} (no existe {zpath})")
                 continue
@@ -357,12 +372,8 @@ def convertir_cogs(rasters_dir: Path, descargar_si_falta: bool = False) -> None:
     reg_cog_src = rasters_dir / "mapbiomas_centro_sur_amenazas_cog.tif"
     reg_cog_dst = OUT_COG / "mapbiomas_centro_sur_amenazas_cog.tif"
     if not reg_cog_src.exists() and descargar_si_falta:
-        try:
-            url_reg = f"{URL_RELEASE_BASE}/mapbiomas_centro_sur_amenazas_cog.tif"
-            print(f"Descargando COG regional {url_reg}...")
-            urllib.request.urlretrieve(url_reg, reg_cog_src)
-        except Exception as exc:
-            print(f"Aviso: COG regional no encontrado en Release ({exc}); la web usará vistas 30 m por especie.")
+        if not _descargar_desde_release("mapbiomas_centro_sur_amenazas_cog.tif", reg_cog_src):
+            print("Aviso: COG regional no encontrado en Release; la web usará vistas 30 m por especie.")
     if reg_cog_src.exists() and not reg_cog_dst.exists():
         shutil.copy2(reg_cog_src, reg_cog_dst)
     if reg_cog_dst.exists() and not (OUT_COG / "regional_manifest.json").exists():
