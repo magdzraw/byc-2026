@@ -33,6 +33,16 @@ const NAV_ITEMS: { id: TabKey; label: string; icon: React.ComponentType<{ classN
   { id: 'methods', label: 'Metodología y Referencias', icon: BookOpen },
 ];
 
+const RailTooltip: React.FC<{ text: string }> = ({ text }) => (
+  <span
+    role="tooltip"
+    className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 -translate-x-1 group-hover:translate-x-0 group-focus-visible:translate-x-0 transition-all duration-150 absolute left-full top-1/2 -translate-y-1/2 ml-3 z-50 px-2.5 py-1.5 rounded-lg text-[11px] font-medium leading-none whitespace-nowrap bg-[#14181A] text-[#F3F6F5] border border-white/15 shadow-xl"
+  >
+    <span className="absolute right-full top-1/2 -translate-y-1/2 border-[5px] border-transparent border-r-[#14181A]" />
+    {text}
+  </span>
+);
+
 export const FloatingIconRail: React.FC<Props> = ({
   activeTab,
   onTabChange,
@@ -45,14 +55,15 @@ export const FloatingIconRail: React.FC<Props> = ({
   exportingGpkg,
 }) => {
   return (
-    <aside className="fixed left-3.5 top-3.5 bottom-3.5 z-40 flex flex-col items-center gap-3 pointer-events-none">
+    <aside className="fixed left-3.5 top-3.5 bottom-3.5 z-50 flex flex-col items-center gap-3 pointer-events-none">
       {/* Emblema circular superior */}
       <button
         onClick={() => onTabChange('map')}
-        title="BYC-2026: Plataforma de Conservación y Genética del Paisaje"
-        className="pointer-events-auto w-11 h-11 rounded-2xl glass-panel border border-[#D5DDD9] dark:border-white/[0.10] flex items-center justify-center group"
+        aria-label="BYC-2026: Plataforma de Conservación y Genética del Paisaje"
+        className="relative pointer-events-auto w-11 h-11 rounded-2xl glass-panel border border-[#D5DDD9] dark:border-white/[0.10] flex items-center justify-center group"
       >
         <span className="w-5 h-5 rounded-full bg-[radial-gradient(circle_at_35%_35%,#ffffff_0%,#86efac_35%,#1E6B47_72%,transparent_100%)] opacity-90 group-hover:scale-110 transition-transform" />
+        <RailTooltip text="Inicio (Mapa BYC-2026)" />
       </button>
 
       {/* Cápsula vertical de navegación */}
@@ -68,7 +79,6 @@ export const FloatingIconRail: React.FC<Props> = ({
               <button
                 key={item.id}
                 onClick={() => onTabChange(item.id)}
-                title={item.label}
                 aria-label={item.label}
                 className={`relative w-full h-9 flex items-center justify-center transition-colors group ${
                   active
@@ -80,9 +90,7 @@ export const FloatingIconRail: React.FC<Props> = ({
                   <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-[#EA580C] dark:bg-white" />
                 )}
                 <Icon className="w-[17px] h-[17px]" />
-                <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-[#14181A] text-white border border-white/10 shadow-lg">
-                  {item.label}
-                </span>
+                <RailTooltip text={item.label} />
               </button>
             );
           })}
@@ -92,21 +100,17 @@ export const FloatingIconRail: React.FC<Props> = ({
           {/* Selector Modo Oscuro / Claro */}
           <button
             onClick={onToggleTheme}
-            title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
             aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
             className="relative w-full h-9 flex items-center justify-center text-[#64746E] dark:text-[#8F9C98] hover:text-[#14221E] dark:hover:text-white group"
           >
             {theme === 'dark' ? <Sun className="w-[17px] h-[17px]" /> : <Moon className="w-[17px] h-[17px]" />}
-            <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-[#14181A] text-white border border-white/10 shadow-lg">
-              {theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
-            </span>
+            <RailTooltip text={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} />
           </button>
 
           {/* Parámetros espaciales y carga de archivos */}
           <button
             onClick={onToggleParams}
-            title="Parámetros espaciales y datos"
-            aria-label="Parámetros espaciales y datos"
+            aria-label="Parámetros espaciales y archivos"
             className={`relative w-full h-9 flex items-center justify-center transition-colors group ${
               paramsOpen
                 ? 'text-[#EA580C]'
@@ -117,23 +121,18 @@ export const FloatingIconRail: React.FC<Props> = ({
               <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-[#EA580C]" />
             )}
             <SlidersHorizontal className="w-[17px] h-[17px]" />
-            <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-[#14181A] text-white border border-white/10 shadow-lg">
-              Parámetros y archivos
-            </span>
+            <RailTooltip text="Parámetros y archivos" />
           </button>
 
           {/* Exportar QGIS GeoPackage */}
           <button
             onClick={onExportGpkg}
             disabled={exportDisabled || exportingGpkg}
-            title="Exportar proyecto QGIS (.gpkg)"
             aria-label="Exportar proyecto QGIS (.gpkg)"
             className="relative w-full h-9 flex items-center justify-center text-[#1E6B47] dark:text-[#6EE7B7] hover:text-[#145335] dark:hover:text-white disabled:opacity-35 group"
           >
             <Download className="w-[17px] h-[17px]" />
-            <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-13 px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-[#14181A] text-white border border-white/10 shadow-lg">
-              {exportingGpkg ? 'Generando .gpkg...' : 'Exportar QGIS (.gpkg)'}
-            </span>
+            <RailTooltip text={exportingGpkg ? 'Generando .gpkg...' : 'Exportar QGIS (.gpkg)'} />
           </button>
         </div>
       </nav>
