@@ -81,7 +81,35 @@ try {
   assert.deepEqual(resVcf.alleles.slice(0, 4), [0, 0, 0, 1]);
   assert.deepEqual(resVcf.alleles.slice(12, 16), [-9, -9, 1, 0]);
 
-  console.log('OK: Todos los tests de parsers (STRUCTURE SNP 0/1, GenAlEx CSV, Genepop, VCF) pasaron.');
+  // 5. Verificar compactación de poblaciones fantasma en GenAlEx CSV (fila 1 difiere de col B, caso Manilkara zapota)
+  const genalexPhantom = [
+    '2,2,2,1,1',
+    'SSR,,Manilkara,ChawakBut,LaMilpa',
+    'Sample,Pop,Mz03,,Mz42,',
+    'B004,CH,201,203,153,153',
+    'B005,LM,203,203,153,155',
+  ].join('\n');
+  const resPhantom = mod.parseGenAlExCsv(genalexPhantom);
+  assert.deepEqual(resPhantom.pop_names, ['CH', 'LM'], 'No deben crearse poblaciones vacías cuando fila 1 difiere de columna B');
+  assert.deepEqual(resPhantom.pop_indices, [0, 1]);
+
+  // 6. Verificar planilla Excel tabular diploide de 1 fila con columnas vacías al final (caso Euterpe edulis / WB_micros.xls)
+  const XLSX = (await import('xlsx')).default;
+  const wsTab = XLSX.utils.aoa_to_sheet([
+    ['ID', 'EE5', '', 'EE8', '', '', '', '', ''],
+    [225, 121, 121, 97, 107, '', '', '', ''],
+    [226, 103, 0, 107, 127, '', '', '', ''],
+  ]);
+  const wbTab = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wbTab, wsTab, 'Planilha1');
+  const bufTab = XLSX.write(wbTab, { type: 'array', bookType: 'xlsx' });
+  const resTab = mod.parseGenAlExWorkbook(bufTab);
+  assert.equal(resTab.sample_ids.length, 2);
+  assert.deepEqual(resTab.locus_names, ['EE5', 'EE8']);
+  assert.deepEqual(resTab.pop_names, ['Pop1']);
+  assert.deepEqual(resTab.alleles, [121, 121, 97, 107, 103, -9, 107, 127]);
+
+  console.log('OK: Todos los tests de parsers (STRUCTURE SNP 0/1, GenAlEx CSV/phantom/tabular, Genepop, VCF) pasaron.');
 } finally {
   if (fs.existsSync(tmpMjs)) fs.unlinkSync(tmpMjs);
 }

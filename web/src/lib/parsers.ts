@@ -3,12 +3,35 @@ import { unzipSync, strFromU8 } from 'fflate';
 import type { GenotypeInput, LocalityPoint, McmcRunResult } from '../types/models';
 
 /**
- * Parsea planillas Excel en formato estándar GenAlEx (diploides SSR o SNP-GBS).
- * Esquema verificado con los 5 datasets del curso:
- *   Fila 0: [n_loci, n_samples, n_pops, n_pop1, n_pop2, ...]
- *   Fila 1: [marker_type ('SSR'|'SNP'), null, species_title, pop1_code, pop2_code, ...]
- *   Fila 2: ['Sample', 'Pop', 'loc-1', null, 'loc-2', null, ...]
- *   Filas 3+: [sample_id, pop_code, a1_l1, a2_l1, a1_l2, a2_l2, ...]
+ * Compacta poblaciones para eliminar etiquetas declaradas en encabezado que no tengan individuos reales
+ * (p. ej. hojas GenAlEx donde la fila 1 usa nombres completos y la columna B usa abreviaturas).
+ */
+function compactNonEmptyPopulations(
+  popNames: string[],
+  popIndices: number[]
+): { pop_names: string[]; pop_indices: number[] } {
+  const counts = new Array<number>(popNames.length).fill(0);
+  for (const idx of popIndices) {
+    if (idx >= 0 && idx < counts.length) counts[idx]++;
+  }
+  const remap = new Map<number, number>();
+  const keptNames: string[] = [];
+  for (let i = 0; i < popNames.length; i++) {
+    if (counts[i] > 0) {
+      remap.set(i, keptNames.length);
+      keptNames.push(popNames[i]);
+    }
+  }
+  return {
+    pop_names: keptNames,
+    pop_indices: popIndices.map((idx) => remap.get(idx) ?? 0),
+  };
+}
+
+/**
+ * Parsea planillas Excel en formato estándar GenAlEx (3 filas de encabezado, diploides SSR o SNP-GBS)
+ * y, como respaldo automático, planillas tabulares diploides simples de 1 fila de encabezado
+ * ([ID, Loc1, '', Loc2, '', ...] o [ID, Pop, Loc1, '', Loc2, '', ...]).
  */
 export function parseGenAlExWorkbook(buffer: ArrayBuffer): GenotypeInput {
   const wb = XLSX.read(buffer, { type: 'array' });
@@ -21,19 +44,95 @@ export function parseGenAlExWorkbook(buffer: ArrayBuffer): GenotypeInput {
     blankrows: false,
   });
 
-  if (rows.length < 4) {
-    throw new Error('Formato GenAlEx inválido: se esperan al menos 4 filas (encabezados + datos).');
+  if (rows.length < 2) {
+    throw new Error('Formato Excel genético inválido: archivo vacío o insuficiente.');
   }
 
   const r0 = rows[0];
+  const nLociDecl = Number(r0[0]);
+  const nSamplesDecl = Number(r0[1]);
+  const isStandardGenAlEx =
+    rows.length >= 4 &&
+    Number.isFinite(nLociDecl) &&
+    nLociDecl > 0 &&
+    Number.isFinite(nSamplesDecl) &&
+    nSamplesDecl > 0;
+
+  // Respaldo automático para planillas diploides tabulares de 1 fila de encabezado (p. ej. Dryad .xls/.xlsx)
+  if (!isStandardGenAlEx) {
+    const hdr = rows[0] ?? [];
+    const firstData = rows[1] ?? [];
+    // Detectar si col 1 es columna Pop (texto o encabezado tipo Pop/Site/Locality) o primer alelo numérico
+    const h1 = String(hdr[1] ?? '').trim().toLowerCase();
+    const d1 = firstData[1];
+    const hasPopCol =
+      /^(pop|population|poblacion|site|sitio|loc|locality|localidad|group|grupo|region)$/.test(h1) ||
+      (d1 !== null && d1 !== undefined && String(d1).trim() !== '' && Number.isNaN(Number(d1)));
+    const startCol = hasPopCol ? 2 : 1;
+    // Recortar columnas vacías al final (común en archivos .xls antiguos con 255 columnas formateadas)
+    let effectiveCols = startCol;
+    const sampleCheckRows = rows.slice(1, Math.min(rows.length, 15));
+    for (let c = startCol; c < hdr.length; c += 2) {
+      const hasHdr = hdr[c] !== null && hdr[c] !== undefined && String(hdr[c]).trim() !== '';
+      const hasData = sampleCheckRows.some(
+        (rw) => rw && rw[c] !== null && rw[c] !== undefined && String(rw[c]).trim() !== ''
+      );
+      if (hasHdr || hasData) effectiveCols = c + 2;
+      else break;
+    }
+    const nLociTab = Math.floor((effectiveCols - startCol) / 2);
+    if (nLociTab < 1) {
+      throw new Error('Formato GenAlEx o tabular diploide inválido: no se detectaron pares de columnas de alelos.');
+    }
+    const locusNames: string[] = [];
+    for (let l = 0; l < nLociTab; l++) {
+      const raw = hdr[startCol + l * 2];
+      locusNames.push(raw !== null && raw !== undefined && String(raw).trim() !== '' ? String(raw).trim() : `loc-${l + 1}`);
+    }
+    const popMap = new Map<string, number>();
+    const popNames: string[] = [];
+    const sampleIds: string[] = [];
+    const popIndices: number[] = [];
+    const alleles: number[] = [];
+    for (let r = 1; r < rows.length; r++) {
+      const row = rows[r];
+      if (!row || row.length < startCol + 2) continue;
+      const sid = row[0];
+      if (sid === null || sid === undefined || String(sid).trim() === '') continue;
+      const popCode = hasPopCol && row[1] !== null && row[1] !== undefined && String(row[1]).trim() !== ''
+        ? String(row[1]).trim()
+        : 'Pop1';
+      if (!popMap.has(popCode)) {
+        popMap.set(popCode, popNames.length);
+        popNames.push(popCode);
+      }
+      sampleIds.push(String(sid).trim());
+      popIndices.push(popMap.get(popCode)!);
+      for (let l = 0; l < nLociTab; l++) {
+        const v1 = Number(row[startCol + l * 2]);
+        const v2 = Number(row[startCol + l * 2 + 1]);
+        alleles.push(Number.isFinite(v1) && v1 > 0 ? Math.round(v1) : -9);
+        alleles.push(Number.isFinite(v2) && v2 > 0 ? Math.round(v2) : -9);
+      }
+    }
+    if (sampleIds.length === 0) {
+      throw new Error('No se encontraron individuos válidos en la planilla Excel.');
+    }
+    return {
+      marker_type: nLociTab > 100 ? 'SNP' : 'SSR',
+      locus_names: locusNames,
+      sample_ids: sampleIds,
+      pop_names: popNames,
+      pop_indices: popIndices,
+      alleles,
+      ploidy: 2,
+    };
+  }
+
   const r1 = rows[1];
   const r2 = rows[2];
 
-  const nLociDecl = Number(r0[0]);
-  const nLoci = Number.isFinite(nLociDecl) && nLociDecl > 0
-    ? Math.floor(nLociDecl)
-    : Math.max(1, Math.floor((r2.length - 2) / 2));
-
+  const nLoci = Math.floor(nLociDecl);
   const markerType = String(r1[0] ?? 'SSR').trim() || 'SSR';
 
   // Extraer nombres de loci desde fila 2 (columnas 2, 4, 6, ...)
@@ -100,12 +199,14 @@ export function parseGenAlExWorkbook(buffer: ArrayBuffer): GenotypeInput {
     throw new Error('No se encontraron individuos válidos en la planilla GenAlEx.');
   }
 
+  const compacted = compactNonEmptyPopulations(popNames, popIndices);
+
   return {
     marker_type: markerType,
     locus_names: locusNames,
     sample_ids: sampleIds,
-    pop_names: popNames,
-    pop_indices: popIndices,
+    pop_names: compacted.pop_names,
+    pop_indices: compacted.pop_indices,
     alleles,
     ploidy: 2,
   };
@@ -188,12 +289,13 @@ export function parseGenAlExCsv(text: string): GenotypeInput {
   if (sampleIds.length === 0) {
     throw new Error('No se encontraron individuos válidos en el CSV de GenAlEx.');
   }
+  const compacted = compactNonEmptyPopulations(popNames, popIndices);
   return {
     marker_type: markerType,
     locus_names: locusNames,
     sample_ids: sampleIds,
-    pop_names: popNames,
-    pop_indices: popIndices,
+    pop_names: compacted.pop_names,
+    pop_indices: compacted.pop_indices,
     alleles,
     ploidy: 2,
   };

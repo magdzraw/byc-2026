@@ -219,6 +219,23 @@ export const LocalityDetailCard: React.FC<Props> = ({
   };
 
   const formattedCoords = `${Math.abs(loc.lat).toFixed(4)}°${loc.lat < 0 ? 'S' : 'N'}, ${Math.abs(loc.lon).toFixed(4)}°${loc.lon < 0 ? (locale === 'es' ? 'O' : 'W') : 'E'}`;
+  const localizeScaleLabel = (raw?: string | null) => {
+    if (!raw) return '';
+    if (locale === 'es') return raw;
+    return raw.replace(/^Ráster\b/, 'Raster').replace(/\bComunal\b/, 'Municipal');
+  };
+  const localizeDriverLabel = (raw?: string | null) => {
+    if (!raw) return t.noDataShort;
+    if (locale === 'es') return raw;
+    const map: Record<string, string> = {
+      'Plantaciones forestales': 'Forest plantations',
+      'Matorral / Degradación': 'Shrubland / Degradation',
+      'Agropecuario': 'Agriculture / Pasture',
+      'Urbano / Infraestructura': 'Urban / Infrastructure',
+      'Sin conversión relevante': 'No major conversion',
+    };
+    return map[raw] ?? raw;
+  };
   const locHeaderSub =
     threat && threat.comuna && threat.region
       ? `${threat.comuna}, ${threat.region}`
@@ -404,7 +421,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
                 {activeDiagram === 'ancestry'
                   ? `CLUMPP ${consensus?.clumpp_similarity.toFixed(3)} · ${mixLabel}`
                   : hasThreatData
-                    ? threat?.escala_lulc ?? mapbiomas?.raster_source_label
+                    ? localizeScaleLabel(threat?.escala_lulc ?? mapbiomas?.raster_source_label)
                     : t.noRasterTitle}
               </div>
             </div>
@@ -485,7 +502,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
             <div className="flex justify-between gap-2">
               <dt className="text-white/60">{t.mainDriver}</dt>
               <dd className="text-white/95 text-right truncate max-w-[165px]">
-                {hasThreatData ? threat?.vector_perdida_dom ?? t.noDataShort : t.noDataShort}
+                {hasThreatData ? localizeDriverLabel(threat?.vector_perdida_dom) : t.noDataShort}
               </dd>
             </div>
             <div className="flex justify-between gap-2">
