@@ -1,18 +1,21 @@
 import React, { useMemo } from 'react';
-import { ArrowUpRight, ChevronDown, MapPin, Play, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Globe, MapPin, Play, X } from 'lucide-react';
 import type {
+  ActiveSpeciesProfile,
   BiodiversityResult,
   ConsensusResult,
   EooAooResult,
   EvaluationScale,
   MapBiomasDiagnostic,
-  SpeciesKey,
+  PresetSpeciesKey,
 } from '../types/models';
 import { SPECIES_CATALOG } from '../lib/speciesConfig';
+import { useI18n } from '../lib/i18n';
 
 interface Props {
-  species: SpeciesKey;
-  onSpeciesChange: (sp: SpeciesKey) => void;
+  profile: ActiveSpeciesProfile;
+  onSelectPreset: (sp: PresetSpeciesKey) => void;
+  onOpenCustomSpecies: () => void;
   scale: EvaluationScale;
   onScaleChange: (sc: EvaluationScale) => void;
   eooAoo: EooAooResult | null;
@@ -26,7 +29,6 @@ interface Props {
   onToggleOpen: () => void;
 }
 
-/** 1. Mini barras escalonadas (Operational Clarity — serie Bosque Nativo 1999–2024) */
 const SteppedBarsSvg: React.FC<{ values: number[] }> = ({ values }) => {
   const bars = useMemo(() => {
     if (!values || values.length === 0) return [0.35, 0.42, 0.52, 0.62, 0.72, 0.84, 1.0];
@@ -69,7 +71,6 @@ const SteppedBarsSvg: React.FC<{ values: number[] }> = ({ values }) => {
   );
 };
 
-/** 2. Sparkline de puntos discretos (Operational Clarity — trayectoria plantaciones / tasa BN) */
 const DottedTrendSvg: React.FC<{ values: number[]; negative?: boolean }> = ({ values, negative }) => {
   const pts = useMemo(() => {
     if (!values || values.length === 0) return [0.2, 0.25, 0.3, 0.4, 0.5, 0.58, 0.68, 0.78, 0.9];
@@ -105,7 +106,6 @@ const DottedTrendSvg: React.FC<{ values: number[]; negative?: boolean }> = ({ va
   );
 };
 
-/** 3. Barra segmentada de ticks verticales con tramo naranja activo (Umbral 30% BN / pérdida) */
 const TicksGaugeSvg: React.FC<{ ratio: number }> = ({ ratio }) => {
   const total = 30;
   const clamped = Math.max(0, Math.min(1, ratio));
@@ -136,8 +136,9 @@ const TicksGaugeSvg: React.FC<{ ratio: number }> = ({ ratio }) => {
 };
 
 export const SpeciesOverviewPanel: React.FC<Props> = ({
-  species,
-  onSpeciesChange,
+  profile,
+  onSelectPreset,
+  onOpenCustomSpecies,
   scale,
   onScaleChange,
   eooAoo,
@@ -150,16 +151,16 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
   open,
   onToggleOpen,
 }) => {
-  const meta = SPECIES_CATALOG[species];
+  const { locale, t, numLocale } = useI18n();
+  const hasThreatData = Boolean(mapbiomas && mapbiomas.modo !== 'SIN_DATOS');
 
-  // Proporción de sitios bajo umbral 30% BN (o con pérdida de BN) para el medidor de ticks naranja
   const riskRatio = useMemo(() => {
-    if (!mapbiomas || mapbiomas.localidades.length === 0) return 0.25;
+    if (!hasThreatData || !mapbiomas || mapbiomas.localidades.length === 0) return 0;
     if (mapbiomas.n_loc_bajo_umbral30 > 0) {
       return mapbiomas.n_loc_bajo_umbral30 / mapbiomas.localidades.length;
     }
     return mapbiomas.n_loc_perdida_bn / mapbiomas.localidades.length;
-  }, [mapbiomas]);
+  }, [mapbiomas, hasThreatData]);
 
   const covPct = Math.min(100, Math.round((biodiversity?.mean_coverage ?? 0) * 100));
   const ringCircumference = 2 * Math.PI * 8;
@@ -173,7 +174,7 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
           className="px-3.5 py-2 rounded-full text-xs font-medium glass-panel border border-[#D5DDD9] dark:border-white/[0.12] text-[#14221E] dark:text-[#F3F6F5] flex items-center gap-2 hover:border-[#EA580C]/60"
         >
           <span className="w-2 h-2 rounded-full bg-[#F97316]" />
-          {meta.nombreComun} · Resumen
+          {profile.commonName} · {t.summaryPill}
         </button>
       </div>
     );
@@ -181,34 +182,33 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
 
   return (
     <section className="fixed left-[68px] top-[62px] bottom-4 z-20 w-[308px] flex flex-col pointer-events-none">
-      {/* Título editorial ligero (idéntico al "UK Oil & Gas / Portfolio Overview" de la referencia) */}
+      {/* Título editorial ligero */}
       <div className="pointer-events-auto mb-3 pr-2">
         <h1 className="text-[24px] leading-[1.12] font-light tracking-[-0.02em] text-[#14221E] dark:text-[#F3F6F5]">
-          Biodiversidad Chile
+          {profile.isPreset ? t.overviewBrandTitle : t.overviewBrandTitleGlobal}
         </h1>
-        <div className="text-[19px] leading-[1.15] font-light tracking-[-0.015em] text-[#546660] dark:text-[#98A6A1]">
-          Diagnóstico {meta.nombreComun}
+        <div className="text-[19px] leading-[1.15] font-light tracking-[-0.015em] text-[#546660] dark:text-[#98A6A1] truncate">
+          {t.overviewDiagnostic} {profile.commonName}
         </div>
       </div>
 
-      {/* Tarjeta analítica principal "Operational Clarity" */}
+      {/* Tarjeta analítica principal */}
       <div className="pointer-events-auto flex-1 max-h-[600px] overflow-y-auto rounded-[22px] p-4 glass-panel border border-[#D5DDD9] dark:border-white/[0.10] flex flex-col gap-3">
-        {/* Cabecera de la tarjeta */}
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-medium text-[#546660] dark:text-[#98A6A1] truncate">
-            {scale === 'RCE_CHILE' ? 'RCE Chile (MMA)' : 'UICN Global'} · {mapbiomas?.modo ?? 'WASM'}
+            {scale === 'RCE_CHILE' && profile.isPreset ? t.rceChileLabel : t.iucnGlobalLabel} · {mapbiomas?.modo ?? 'WASM'}
           </span>
           <div className="flex items-center gap-1">
             <button
               onClick={() => onOpenTab('mapbiomas')}
-              title="Abrir análisis detallado MapBiomas"
+              title={t.viewThreats}
               className="w-6 h-6 rounded-lg flex items-center justify-center bg-black/[0.04] dark:bg-white/[0.07] text-[#14221E] dark:text-[#F3F6F5] hover:bg-black/10 dark:hover:bg-white/15"
             >
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={onToggleOpen}
-              title="Contraer panel"
+              title={t.cancel}
               className="w-6 h-6 rounded-lg flex items-center justify-center bg-black/[0.04] dark:bg-white/[0.07] text-[#14221E] dark:text-[#F3F6F5] hover:bg-black/10 dark:hover:bg-white/15"
             >
               <X className="w-3.5 h-3.5" />
@@ -216,42 +216,70 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Bloque interno de especie focal + selector rápido */}
+        {/* Selector de especie focal + acceso rápido a especie global */}
         <div className="rounded-2xl p-3.5 bg-black/[0.025] dark:bg-white/[0.03] border border-black/[0.06] dark:border-white/[0.07] space-y-3">
           <div>
             <div className="relative">
               <select
-                aria-label="Seleccionar especie focal"
-                value={species}
-                onChange={(e) => onSpeciesChange(e.target.value as SpeciesKey)}
-                className="w-full appearance-none bg-transparent pr-7 text-[17px] font-normal tracking-tight text-[#14221E] dark:text-[#F3F6F5] cursor-pointer focus:outline-none"
+                aria-label={t.speciesBadge}
+                value={profile.isPreset && profile.presetKey ? profile.presetKey : '__ACTIVE_CUSTOM__'}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '__CUSTOM__') {
+                    onOpenCustomSpecies();
+                  } else if (v !== '__ACTIVE_CUSTOM__') {
+                    onSelectPreset(v as PresetSpeciesKey);
+                  }
+                }}
+                className="w-full appearance-none bg-transparent pr-7 text-[16px] font-normal tracking-tight text-[#14221E] dark:text-[#F3F6F5] cursor-pointer focus:outline-none"
               >
-                {(Object.keys(SPECIES_CATALOG) as SpeciesKey[]).map((k) => (
-                  <option key={k} value={k} className="bg-white dark:bg-[#14181A] text-[#14221E] dark:text-[#F3F6F5]">
-                    {SPECIES_CATALOG[k].nombreComun} ({SPECIES_CATALOG[k].nombreCientifico})
+                {!profile.isPreset && (
+                  <option value="__ACTIVE_CUSTOM__" className="bg-white dark:bg-[#14181A]">
+                    {profile.commonName} ({profile.scientificName})
                   </option>
-                ))}
+                )}
+                <optgroup label={t.presetGroupLabel} className="bg-white dark:bg-[#14181A]">
+                  {(Object.keys(SPECIES_CATALOG) as PresetSpeciesKey[]).map((k) => (
+                    <option key={k} value={k} className="bg-white dark:bg-[#14181A] text-[#14221E] dark:text-[#F3F6F5]">
+                      {SPECIES_CATALOG[k].nombreComun} ({SPECIES_CATALOG[k].nombreCientifico})
+                    </option>
+                  ))}
+                </optgroup>
+                <option value="__CUSTOM__" className="bg-white dark:bg-[#14181A] text-[#1E6B47] font-semibold">
+                  {t.customSpeciesOption}
+                </option>
               </select>
               <ChevronDown className="pointer-events-none w-4 h-4 text-[#64746E] dark:text-[#8F9C98] absolute right-0.5 top-1/2 -translate-y-1/2" />
             </div>
-            <div className="text-[12px] italic text-[#546660] dark:text-[#8F9C98] mt-0.5">
-              {meta.nombreCientifico} · {meta.familia}
+            <div className="text-[12px] italic text-[#546660] dark:text-[#8F9C98] mt-0.5 truncate">
+              {profile.scientificName}{profile.family ? ` · ${profile.family}` : ''}
             </div>
           </div>
 
-          {/* Pills de escala y estado RCE */}
+          {/* Pills de escala, estado y botón global */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              onClick={() => onScaleChange(scale === 'RCE_CHILE' ? 'UICN_GLOBAL' : 'RCE_CHILE')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.08] dark:border-white/[0.10] text-[#14221E] dark:text-[#D9E2DF] hover:border-[#EA580C]/50"
-              title="Alternar entre RCE Chile y UICN Global"
-            >
-              <MapPin className="w-3 h-3 text-[#EA580C]" />
-              {scale === 'RCE_CHILE' ? 'Chile (RCE)' : 'Global (UICN)'}
-            </button>
+            {profile.isPreset ? (
+              <button
+                onClick={() => onScaleChange(scale === 'RCE_CHILE' ? 'UICN_GLOBAL' : 'RCE_CHILE')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.08] dark:border-white/[0.10] text-[#14221E] dark:text-[#D9E2DF] hover:border-[#EA580C]/50"
+              >
+                <MapPin className="w-3 h-3 text-[#EA580C]" />
+                {scale === 'RCE_CHILE' ? 'Chile (RCE)' : 'Global (UICN)'}
+              </button>
+            ) : (
+              <button
+                onClick={onOpenCustomSpecies}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium bg-[#1E6B47]/15 border border-[#1E6B47]/30 text-[#1E6B47] dark:text-[#6EE7B7]"
+              >
+                <Globe className="w-3 h-3" />
+                {profile.countries.length > 0 ? profile.countries.join(', ') : 'Global'}
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.08] dark:border-white/[0.10] text-[#14221E] dark:text-[#D9E2DF]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#34D399]" />
-              {meta.estadoRce.split(' ')[0]}
+              {eooAoo?.criterion_b_cat && !profile.isPreset
+                ? `${eooAoo.criterion_b_cat} (B)`
+                : profile.statusLabel.split(' ')[0]}
             </span>
             {consensus && (
               <button
@@ -261,25 +289,38 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
                 K={consensus.k}
               </button>
             )}
+            <button
+              onClick={onOpenCustomSpecies}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.08] dark:border-white/[0.10] text-[#546660] dark:text-[#98A6A1] hover:text-[#1E6B47] dark:hover:text-[#6EE7B7]"
+              title={t.customSpeciesModalTitle}
+            >
+              + {locale === 'es' ? 'Otra' : 'Any'}
+            </button>
           </div>
 
-          {/* Dos columnas superiores: EOO + Tasa BN (Operational Clarity) */}
+          {/* Dos columnas superiores: EOO + Tasa r */}
           <div className="grid grid-cols-2 gap-3 pt-1">
             <div>
-              <div className="text-[10.5px] text-[#546660] dark:text-[#8F9C98]">EOO terrestre</div>
+              <div className="text-[10.5px] text-[#546660] dark:text-[#8F9C98]">
+                {scale === 'UICN_GLOBAL' ? t.eooIucnMcp : t.eooTerrestrial}
+              </div>
               <div className="flex items-baseline gap-1 mt-0.5">
                 <span className="text-[19px] font-light font-mono tabular-nums text-[#14221E] dark:text-[#F3F6F5]">
-                  {eooAoo ? Math.round(eooAoo.eoo_terrestrial_km2).toLocaleString('es-CL') : '—'}
+                  {eooAoo
+                    ? Math.round(
+                        scale === 'UICN_GLOBAL' ? eooAoo.eoo_iucn_km2 : eooAoo.eoo_terrestrial_km2
+                      ).toLocaleString(numLocale)
+                    : 'n/a'}
                 </span>
                 <span className="text-[10px] text-[#546660] dark:text-[#8F9C98]">km²</span>
               </div>
               <div className="text-[#14221E] dark:text-[#F3F6F5]">
-                <SteppedBarsSvg values={mapbiomas?.serie_ha.bn ?? []} />
+                <SteppedBarsSvg values={hasThreatData ? mapbiomas?.serie_ha.bn ?? [] : []} />
               </div>
             </div>
 
             <div>
-              <div className="text-[10.5px] text-[#546660] dark:text-[#8F9C98]">Tasa BN (r)</div>
+              <div className="text-[10.5px] text-[#546660] dark:text-[#8F9C98]">{t.nativeRateR}</div>
               <div className="flex items-baseline gap-1 mt-0.5">
                 <span
                   className={`text-[19px] font-light font-mono tabular-nums ${
@@ -288,37 +329,41 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
                       : 'text-[#1E6B47] dark:text-[#6EE7B7]'
                   }`}
                 >
-                  {mapbiomas && mapbiomas.r_bn_sp !== null
+                  {hasThreatData && mapbiomas && mapbiomas.r_bn_sp !== null
                     ? `${mapbiomas.r_bn_sp >= 0 ? '+' : ''}${mapbiomas.r_bn_sp.toFixed(2)}`
-                    : '—'}
+                    : t.noDataShort}
                 </span>
-                <span className="text-[10px] text-[#546660] dark:text-[#8F9C98]">%/a</span>
+                <span className="text-[10px] text-[#546660] dark:text-[#8F9C98]">
+                  {locale === 'es' ? '%/a' : '%/yr'}
+                </span>
               </div>
               <div className="text-[#14221E] dark:text-[#F3F6F5]">
                 <DottedTrendSvg
-                  values={mapbiomas?.serie_ha.pf ?? []}
+                  values={hasThreatData ? mapbiomas?.serie_ha.pf ?? [] : []}
                   negative={(mapbiomas?.r_bn_sp ?? 0) < 0}
                 />
               </div>
             </div>
           </div>
 
-          {/* Medidor de ticks verticales con tramo naranja (Umbral 30% BN) */}
+          {/* Medidor umbral 30 % */}
           <div className="pt-2 border-t border-black/[0.07] dark:border-white/[0.07]">
             <div className="flex items-baseline justify-between">
-              <span className="text-[10.5px] text-[#546660] dark:text-[#8F9C98]">
-                Sitios bajo umbral 30% BN
-              </span>
+              <span className="text-[10.5px] text-[#546660] dark:text-[#8F9C98]">{t.sitesBelow30}</span>
               <span className="text-[10px] font-mono text-[#546660] dark:text-[#8F9C98]">
-                {mapbiomas ? `ΔBN ${mapbiomas.delta_bn_sp >= 0 ? '+' : ''}${mapbiomas.delta_bn_sp.toFixed(1)}%` : 'Andrén (1994)'}
+                {hasThreatData && mapbiomas
+                  ? `Δ ${mapbiomas.delta_bn_sp >= 0 ? '+' : ''}${mapbiomas.delta_bn_sp.toFixed(1)}%`
+                  : 'Andrén (1994)'}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5 mt-0.5">
               <span className="text-[20px] font-light font-mono tabular-nums text-[#14221E] dark:text-[#F3F6F5]">
-                {mapbiomas ? `${mapbiomas.n_loc_bajo_umbral30}` : '—'}
+                {hasThreatData && mapbiomas ? `${mapbiomas.n_loc_bajo_umbral30}` : t.noDataShort}
               </span>
               <span className="text-[11px] text-[#546660] dark:text-[#8F9C98]">
-                {mapbiomas ? `de ${mapbiomas.localidades.length} localidades` : 'pendiente'}
+                {hasThreatData && mapbiomas
+                  ? t.ofLocalities.replace('{n}', String(mapbiomas.localidades.length))
+                  : t.pending}
               </span>
             </div>
             <div className="text-[#14221E] dark:text-[#F3F6F5]">
@@ -326,7 +371,7 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Dos sub-tarjetas inferiores: AOO + Flora con ring SVG */}
+          {/* Sub-tarjetas inferiores: AOO + Flora */}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               onClick={() => onOpenTab('uicn')}
@@ -334,10 +379,10 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
             >
               <div className="flex items-center gap-1.5 text-[10px] text-[#546660] dark:text-[#8F9C98]">
                 <span className="w-2 h-2 rounded-[2px] border border-current" />
-                AOO 2×2 km
+                {t.aooLabel}
               </div>
               <div className="text-[19px] font-light font-mono tabular-nums text-[#14221E] dark:text-[#F3F6F5] mt-1">
-                {eooAoo ? `${eooAoo.aoo_2km_km2.toFixed(0)}` : '—'}
+                {eooAoo ? `${eooAoo.aoo_2km_km2.toFixed(0)}` : t.noDataShort}
                 <span className="text-[10px] text-[#546660] dark:text-[#8F9C98] ml-1">km²</span>
               </div>
             </button>
@@ -361,10 +406,10 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
                     strokeLinecap="round"
                   />
                 </svg>
-                Flora (H’)
+                {t.floraLabel}
               </div>
               <div className="text-[19px] font-light font-mono tabular-nums text-[#14221E] dark:text-[#F3F6F5] mt-1">
-                {biodiversity ? biodiversity.mean_shannon.toFixed(2) : '—'}
+                {biodiversity ? biodiversity.mean_shannon.toFixed(2) : t.noDataShort}
                 <span className="text-[10px] text-[#546660] dark:text-[#8F9C98] ml-1">
                   {biodiversity ? `C ${covPct}%` : ''}
                 </span>
@@ -373,14 +418,13 @@ export const SpeciesOverviewPanel: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Botón ejecutar análisis compacto */}
         <button
           onClick={onRunAnalysis}
           disabled={busy}
           className="w-full py-2 px-3 rounded-xl text-xs font-medium bg-[#1E6B47] hover:bg-[#165337] text-white flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
         >
           <Play className="w-3.5 h-3.5" />
-          {busy ? 'Procesando en Rust/WASM...' : 'Actualizar análisis'}
+          {busy ? t.processingWasm : t.updateAnalysis}
         </button>
       </div>
     </section>

@@ -1,3 +1,15 @@
+export function formatLonTick(lon: number, locale: 'es' | 'en' = 'es'): string {
+  const abs = Math.abs(lon).toFixed(1);
+  if (Math.abs(lon) < 0.05) return '0.0°';
+  return lon < 0 ? `${abs}°${locale === 'es' ? 'O' : 'W'}` : `${abs}°E`;
+}
+
+export function formatLatTick(lat: number): string {
+  const abs = Math.abs(lat).toFixed(1);
+  if (Math.abs(lat) < 0.05) return '0.0°';
+  return lat < 0 ? `${abs}°S` : `${abs}°N`;
+}
+
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -84,6 +96,55 @@ export function rgbaToDataUrl(rgba: Uint8ClampedArray, width: number, height: nu
   const imgData = new ImageData(new Uint8ClampedArray(rgba), width, height);
   ctx.putImageData(imgData, 0, 0);
   return canvas.toDataURL('image/png');
+}
+
+function latToMercatorY(latDeg: number): number {
+  const clamped = Math.max(-85.051129, Math.min(85.051129, latDeg));
+  const rad = (clamped * Math.PI) / 180;
+  return Math.log(Math.tan(Math.PI / 4 + rad / 2));
+}
+
+export function reprojectRgba4326ToMercator(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  ymin: number,
+  ymax: number
+): Uint8ClampedArray {
+  if (width <= 0 || height <= 0 || ymax <= ymin) return rgba;
+  const yMercMax = latToMercatorY(ymax);
+  const yMercMin = latToMercatorY(ymin);
+  const yMercSpan = yMercMax - yMercMin;
+  const latSpan = ymax - ymin;
+  if (yMercSpan <= 1e-12 || latSpan <= 1e-12) return rgba;
+
+  const out = new Uint8ClampedArray(width * height * 4);
+  const rowBytes = width * 4;
+  for (let dstRow = 0; dstRow < height; dstRow++) {
+    const fracMerc = (dstRow + 0.5) / height;
+    const yMerc = yMercMax - fracMerc * yMercSpan;
+    const latDeg = (2 * Math.atan(Math.exp(yMerc)) - Math.PI / 2) * (180 / Math.PI);
+    let srcRow = Math.floor(((ymax - latDeg) / latSpan) * height);
+    if (srcRow < 0) srcRow = 0;
+    else if (srcRow >= height) srcRow = height - 1;
+    out.set(rgba.subarray(srcRow * rowBytes, (srcRow + 1) * rowBytes), dstRow * rowBytes);
+  }
+  return out;
+}
+
+/**
+ * Remuestrea un buffer RGBA equirectangular (EPSG:4326, filas lineales en grados)
+ * a filas lineales en Web Mercator (EPSG:3857) para alineación exacta en capas `type: 'image'` de MapLibre GL.
+ */
+export function rgba4326ToMercatorDataUrl(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  ymin: number,
+  ymax: number
+): string {
+  const projected = reprojectRgba4326ToMercator(rgba, width, height, ymin, ymax);
+  return rgbaToDataUrl(projected, width, height);
 }
 
 /** Convierte geometría GeoJSON (Polygon / MultiPolygon) a atributo SVG `d` usando proyector (lon,lat)->(x,y). */

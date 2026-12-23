@@ -7,6 +7,7 @@ on:
       - "web/**"
       - "data/**"
       - "scripts/preparar_datos_web.py"
+      - "scripts/generar_mascaras_globales.py"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
 
@@ -34,6 +35,10 @@ jobs:
       - name: Instalar wasm-pack
         uses: jetli/wasm-pack-action@v0.4.0
 
+      - name: Ejecutar suite científica de tests Rust (byc-core)
+        working-directory: web/crates/byc-core
+        run: cargo test --release
+
       - name: Compilar motor científico Rust/WASM (byc-core)
         working-directory: web
         run: wasm-pack build crates/byc-core --target web --release --out-dir ../../src/wasm
@@ -55,12 +60,14 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Instalar dependencias y compilar frontend Vite
+      - name: Instalar dependencias, validar parsers y compilar frontend Vite
         working-directory: web
         env:
           VITE_BASE_PATH: /byc-2026/
         run: |
           npm ci
+          node scripts/test_parsers.mjs
+          node scripts/test_global_utils.mjs
           mkdir -p public/sqljs
           cp node_modules/sql.js/dist/sql-wasm.wasm public/sqljs/sql-wasm.wasm
           cp node_modules/sql.js/dist/sql-wasm-browser.wasm public/sqljs/sql-wasm-browser.wasm

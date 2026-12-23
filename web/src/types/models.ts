@@ -1,5 +1,24 @@
-export type SpeciesKey = 'Alerce' | 'Araucaria' | 'Lleuque' | 'Queule' | 'Ruil';
+import type { LegendProfileId } from '../lib/legendProfiles';
+
+export type PresetSpeciesKey = 'Alerce' | 'Araucaria' | 'Lleuque' | 'Queule' | 'Ruil';
+export type SpeciesKey = PresetSpeciesKey;
 export type EvaluationScale = 'RCE_CHILE' | 'UICN_GLOBAL';
+export type OccurrenceSourceMode = 'GBIF' | 'CSV_ONLY' | 'GBIF_PLUS_CSV';
+
+export interface ActiveSpeciesProfile {
+  id: string;
+  isPreset: boolean;
+  presetKey?: PresetSpeciesKey;
+  commonName: string;
+  scientificName: string;
+  family?: string;
+  statusLabel: string;
+  countries: string[];
+  aooLitGridM: number | null;
+  defaultLegendProfileId: LegendProfileId;
+  referenceNote: string;
+  useEnvelopes: boolean;
+}
 
 export interface LocalityPoint {
   id: number;
@@ -22,6 +41,7 @@ export interface FloraRecord {
   lon: number;
   lat: number;
   species: string;
+  event_date?: string;
 }
 
 export interface EooAooResult {
@@ -29,12 +49,25 @@ export interface EooAooResult {
   lon0: number;
   n_points: number;
   eoo_raw_km2: number;
+  eoo_iucn_km2: number;
+  eoo_adjusted_to_aoo: boolean;
   eoo_terrestrial_km2: number;
   b1_category: string;
+  b1_category_iucn: string;
+  b1_code?: string;
+  b1_iucn_code?: string;
   aoo_2km_km2: number;
   aoo_2km_cells: number;
   aoo_2km_fixed_cells: number;
   b2_category: string;
+  b2_code?: string;
+  n_locations_est: number;
+  n_subpopulations_est: number;
+  rapoport_radius_km: number;
+  severe_frag_proxy_pct: number;
+  criterion_b_preliminary: string;
+  criterion_b_cat?: string;
+  criterion_b_code?: string;
   aoo_lit_km2: number | null;
   aoo_lit_cells: number | null;
   eoo_raw_rings: number[][][];
@@ -51,6 +84,8 @@ export interface HexCellStats {
   n_registros: number;
   riqueza_s: number;
   shannon_h: number;
+  hill_q1: number;
+  hill_q2: number;
   pielou_j: number;
   simpson_1_d: number;
   cobertura_c: number;
@@ -64,8 +99,11 @@ export interface BiodiversityResult {
   hexagons_with_data: number;
   hexagons_reliable: number;
   total_records: number;
+  dedup_records_removed: number;
   total_species: number;
   mean_shannon: number;
+  mean_hill_q1: number;
+  mean_hill_q2: number;
   mean_pielou: number;
   mean_simpson: number;
   mean_coverage: number;
@@ -90,12 +128,15 @@ export interface PopDiversityRow {
   n_ind: number;
   n_mean: number;
   na: number;
+  ar: number;
   ne: number;
   ho: number;
   he: number;
   uhe: number;
   fis: number;
   private_alleles: number;
+  hwe_tested_loci: number;
+  hwe_sig_loci: number;
 }
 
 export interface GeneticDiversitySummary {
@@ -104,14 +145,18 @@ export interface GeneticDiversitySummary {
   n_pops: number;
   marker_type: string;
   missing_pct: number;
+  rarefaction_g_min: number;
   mean_na: number;
+  mean_ar: number;
   mean_ne: number;
   mean_ho: number;
   mean_he: number;
   mean_fis: number;
   global_fst: number;
+  global_fst_wc: number;
   populations: PopDiversityRow[];
   pairwise_fst: number[][];
+  pairwise_fst_wc: number[][];
 }
 
 export interface McmcConfig {
@@ -120,6 +165,7 @@ export interface McmcConfig {
   mcmc_reps: number;
   thin: number;
   correlated_freqs: boolean;
+  locprior?: boolean;
   alpha_init: number;
   lambda: number;
   seed: number;
@@ -134,6 +180,9 @@ export interface McmcRunResult {
   var_ln_like: number;
   alpha_mean: number;
   f_means: number[];
+  locprior_r_mean?: number | null;
+  ess_ln_like?: number;
+  post_ln_l_samples?: number[];
   q_ind: number[];
   q_pop: number[];
   trace: [number, number][];
@@ -148,6 +197,26 @@ export interface EvannoRow {
   l_prime: number | null;
   abs_l_double_prime: number | null;
   delta_k: number | null;
+  pritchard_prob: number;
+  rhat_ln_like: number | null;
+  mean_ess_ln_like: number | null;
+}
+
+export interface PuechmailleThresholdRow {
+  threshold: number;
+  med_med_k: number;
+  med_mean_k: number;
+  max_med_k: number;
+  max_mean_k: number;
+}
+
+export interface ClusterModeSummary {
+  mode_id: number;
+  n_reps: number;
+  replicate_ids: number[];
+  mean_lnpd: number;
+  within_similarity: number;
+  is_major: boolean;
 }
 
 export interface PopConsensusRow {
@@ -159,16 +228,27 @@ export interface PopConsensusRow {
   q_max: number;
   entropy_q: number;
   estado_mezcla: string;
+  admixture_code?: string;
 }
 
 export interface ConsensusResult {
   k: number;
   n_reps_used: number;
+  total_reps_for_k: number;
+  major_mode_reps: number;
+  n_modes: number;
+  modes: ClusterModeSummary[];
   clumpp_similarity: number;
+  rhat_active_k: number | null;
+  mean_ess_active_k: number | null;
   q_ind: number[];
   populations: PopConsensusRow[];
   evanno: EvannoRow[];
+  puechmaille: PuechmailleThresholdRow[];
   suggested_k: number;
+  suggested_k_puechmaille: number;
+  k1_diagnostic: string;
+  k1_code?: string;
 }
 
 // --- MapBiomas Chile Col. 2.0 + Fuego Col. 1 ---
@@ -224,6 +304,7 @@ export interface LocalityThreatRow {
   pct_otras_fin: number;
   pct_reemplazo_pf: number;
   umbral_30_bn: string;
+  umbral_30_code?: 'BELOW_30' | 'ABOVE_30' | 'NO_DATA';
   vector_perdida_dom: string;
   fuego_pct_quemado: number | null;
   fuego_ha_quemada: number | null;
@@ -249,7 +330,10 @@ export interface ClusterExposureRow {
 }
 
 export interface MapBiomasDiagnostic {
-  modo: 'RASTER_30M' | 'COMUNAL_COL2';
+  modo: 'RASTER_30M' | 'COMUNAL_COL2' | 'HANSEN_GFC' | 'SIN_DATOS';
+  legend_profile_id?: LegendProfileId;
+  raster_source_label?: string;
+  crs_warning?: string | null;
   fuego_disponible: boolean;
   anio_inicio: number;
   anio_fin: number;

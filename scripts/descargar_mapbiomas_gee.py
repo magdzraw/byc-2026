@@ -474,7 +474,7 @@ def ejecutar_descarga(args):
             "escala_m": args.escala,
             "crs": "EPSG:4326",
             "fecha_generacion_utc": datetime.now(timezone.utc).isoformat(),
-            "atribucion": "MapBiomas Chile — Colección 2.0 Cobertura y Uso del Suelo (1999-2024) y Colección 1.0 Fuego (2013-2025). Licencia CC BY 4.0 (https://chile.mapbiomas.org/).",
+            "atribucion": "MapBiomas Chile: Colección 2.0 Cobertura y Uso del Suelo (1999-2024) y Colección 1.0 Fuego (2013-2025). Licencia CC BY 4.0 (https://chile.mapbiomas.org/).",
             "asset_lulc": asset_lulc_id,
             "capas": [],
         }

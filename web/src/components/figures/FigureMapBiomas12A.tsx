@@ -1,11 +1,13 @@
 import React, { useMemo, useRef } from 'react';
 import { Download } from 'lucide-react';
-import type { MapBiomasDiagnostic, SpeciesKey } from '../../types/models';
-import { MAPBIOMAS_COLORS, MAPBIOMAS_LABELS } from '../../lib/speciesConfig';
+import type { MapBiomasDiagnostic } from '../../types/models';
+import { MAPBIOMAS_COLORS } from '../../lib/speciesConfig';
 import { downloadSvgAsPng300Dpi, downloadSvgElement } from '../../lib/exportUtils';
+import { useI18n } from '../../lib/i18n';
 
 interface Props {
-  species: SpeciesKey;
+  speciesLabel: string;
+  speciesSlug: string;
   diagnostic: MapBiomasDiagnostic;
 }
 
@@ -18,8 +20,17 @@ const STACK_KEYS: { key: keyof typeof MAPBIOMAS_COLORS; field: keyof MapBiomasDi
   { key: 'otras', field: 'pct_otras_fin', darkText: true },
 ];
 
-export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => {
+export const FigureMapBiomas12A: React.FC<Props> = ({ speciesLabel, speciesSlug, diagnostic }) => {
+  const { locale, t, numLocale } = useI18n();
   const svgRef = useRef<SVGSVGElement>(null);
+  const groupLabels: Record<keyof typeof MAPBIOMAS_COLORS, string> = {
+    bn: t.grpBn,
+    pf: t.grpPf,
+    mat: t.grpMat,
+    agro: t.grpAgro,
+    infra: t.grpInfra,
+    otras: t.grpOtras,
+  };
   const locsOrd = useMemo(
     () => [...diagnostic.localidades].sort((a, b) => b.lat - a.lat),
     [diagnostic.localidades]
@@ -39,16 +50,33 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
   const aMin = anios[0] ?? 1999;
   const aMax = anios[anios.length - 1] ?? 2024;
   const bSeries = [
-    { key: 'bn' as const, label: 'Bosque Nativo', lw: 2.2, vals: diagnostic.serie_ha.bn.map((v) => v / 1000) },
-    { key: 'pf' as const, label: 'Plantaciones Forestales', lw: 2.2, vals: diagnostic.serie_ha.pf.map((v) => v / 1000) },
-    { key: 'mat' as const, label: 'Matorral', lw: 1.5, vals: diagnostic.serie_ha.mat.map((v) => v / 1000) },
-    { key: 'agro' as const, label: 'Agricultura y Pasturas', lw: 1.5, vals: diagnostic.serie_ha.agro.map((v) => v / 1000) },
+    { key: 'bn' as const, label: groupLabels.bn, lw: 2.2, vals: diagnostic.serie_ha.bn.map((v) => v / 1000) },
+    { key: 'pf' as const, label: groupLabels.pf, lw: 2.2, vals: diagnostic.serie_ha.pf.map((v) => v / 1000) },
+    { key: 'mat' as const, label: groupLabels.mat, lw: 1.5, vals: diagnostic.serie_ha.mat.map((v) => v / 1000) },
+    { key: 'agro' as const, label: groupLabels.agro, lw: 1.5, vals: diagnostic.serie_ha.agro.map((v) => v / 1000) },
   ];
   const yMaxData = Math.max(1, ...bSeries.flatMap((s) => s.vals));
-  const yMaxPlot = yMaxData * 1.48; // Garantiza que la leyenda nunca toque ninguna serie
+  const yMaxPlot = yMaxData * 1.48;
 
   const xOfYear = (yr: number) => bX + ((yr - aMin) / Math.max(1, aMax - aMin)) * bW;
   const yOfKha = (v: number) => bY + bH - (v / yMaxPlot) * bH;
+
+  // Ticks de año adaptativos a cualquier rango temporal global (evitando solapamientos en bordes como 1999/2000)
+  const yearTicks = useMemo(() => {
+    const span = Math.max(1, aMax - aMin);
+    const step = span <= 5 ? 1 : span <= 15 ? 3 : span <= 30 ? 5 : 10;
+    const minEdgeGap = step * 0.45;
+    const ticks: number[] = [];
+    const start = Math.ceil(aMin / step) * step;
+    for (let y = start; y <= aMax; y += step) {
+      if (y !== aMin && y - aMin < minEdgeGap) continue;
+      if (y !== aMax && aMax - y < minEdgeGap) continue;
+      ticks.push(y);
+    }
+    if (!ticks.includes(aMin)) ticks.unshift(aMin);
+    if (!ticks.includes(aMax)) ticks.push(aMax);
+    return Array.from(new Set(ticks)).slice(0, 7);
+  }, [aMin, aMax]);
 
   const trPlot = diagnostic.transiciones_bn.filter((t) => t.ha > 0);
   const trTot = trPlot.reduce((s, t) => s + t.ha, 0) || 1;
@@ -64,21 +92,21 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Figura 12A. Composición del Paisaje ({diagnostic.anio_fin}), Trayectoria ({diagnostic.anio_inicio}–{diagnostic.anio_fin}) y Transiciones ({species})
+            {t.fig12ATitle} ({diagnostic.anio_inicio}–{diagnostic.anio_fin}, {speciesLabel})
           </h3>
           <p className="text-xs text-slate-500">
-            Fuente: MapBiomas Chile Colección 2.0 ({diagnostic.modo === 'RASTER_30M' ? 'ráster 30 m en buffers de 7,5 km' : 'estadísticas comunales'}).
+            {locale === 'es' ? 'Fuente' : 'Source'}: {diagnostic.raster_source_label ?? diagnostic.modo}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => downloadSvgElement(svgRef.current, `figura_mapbiomas_paisaje_${species.toLowerCase()}.svg`)}
+            onClick={() => downloadSvgElement(svgRef.current, `figura_paisaje_${speciesSlug}.svg`)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
           >
             <Download className="w-3.5 h-3.5" /> SVG
           </button>
           <button
-            onClick={() => downloadSvgAsPng300Dpi(svgRef.current, `figura_mapbiomas_paisaje_${species.toLowerCase()}.png`)}
+            onClick={() => downloadSvgAsPng300Dpi(svgRef.current, `figura_paisaje_${speciesSlug}.png`)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-[#0f766e] rounded hover:bg-[#115e59]"
           >
             <Download className="w-3.5 h-3.5" /> PNG 300 dpi
@@ -98,7 +126,7 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
           {/* ================= PANEL A ================= */}
           <text x={aX - 138} y={24} fontSize={15} fontWeight={700} fill="#0f172a">a</text>
           <text x={aX} y={24} fontSize={12.5} fontWeight={500} fill="#1e293b">
-            Composición del paisaje ({diagnostic.anio_fin}, Norte a Sur)
+            {t.fig12APanelA} ({diagnostic.anio_fin})
           </text>
 
           {[0, 20, 40, 60, 80, 100].map((tk) => {
@@ -152,7 +180,7 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
           <line x1={aX} y1={aY} x2={aX} y2={aY + aH} stroke="#1e293b" strokeWidth={0.9} />
           <line x1={aX} y1={aY + aH} x2={aX + aW} y2={aY + aH} stroke="#1e293b" strokeWidth={0.9} />
           <text x={aX + aW / 2} y={aY + aH + 34} textAnchor="middle" fontSize={11} fill="#0f172a">
-            Cobertura y uso del suelo en {diagnostic.anio_fin} (%)
+            {locale === 'es' ? `Cobertura y uso del suelo en ${diagnostic.anio_fin} (%)` : `Land cover & land use in ${diagnostic.anio_fin} (%)`}
           </text>
 
           {/* Leyenda inferior Panel A */}
@@ -163,7 +191,7 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
               return (
                 <g key={key} transform={`translate(${col * 182}, ${row * 18})`}>
                   <rect x={0} y={-8} width={13} height={9} fill={MAPBIOMAS_COLORS[key]} />
-                  <text x={18} y={0} fontSize={9.8} fill="#1e293b">{MAPBIOMAS_LABELS[key]}</text>
+                  <text x={18} y={0} fontSize={9.8} fill="#1e293b">{groupLabels[key]}</text>
                 </g>
               );
             })}
@@ -172,7 +200,7 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
           {/* ================= PANEL B ================= */}
           <text x={bX - 48} y={24} fontSize={15} fontWeight={700} fill="#0f172a">b</text>
           <text x={bX} y={24} fontSize={12.5} fontWeight={500} fill="#1e293b">
-            Trayectoria de coberturas ({aMin}–{aMax})
+            {t.fig12APanelB} ({aMin}–{aMax})
           </text>
 
           {[0, 0.25, 0.5, 0.75, 1].map((f, i) => {
@@ -187,7 +215,7 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
               </g>
             );
           })}
-          {[2000, 2005, 2010, 2015, 2020, 2025].filter((y) => y >= aMin - 1 && y <= aMax + 2).map((yr) => {
+          {yearTicks.map((yr) => {
             const x = xOfYear(Math.min(aMax, Math.max(aMin, yr)));
             return (
               <g key={`bx-${yr}`}>
@@ -213,13 +241,15 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
           <line x1={bX} y1={bY} x2={bX} y2={bY + bH} stroke="#1e293b" strokeWidth={0.9} />
           <line x1={bX} y1={bY + bH} x2={bX + bW} y2={bY + bH} stroke="#1e293b" strokeWidth={0.9} />
           <text x={bX - 42} y={bY + bH / 2} transform={`rotate(-90 ${bX - 42} ${bY + bH / 2})`} textAnchor="middle" fontSize={10.5} fill="#0f172a">
-            Superficie (miles ha)
+            {locale === 'es' ? 'Superficie (miles ha)' : 'Area (thousand ha)'}
           </text>
-          <text x={bX + bW / 2} y={bY + bH + 31} textAnchor="middle" fontSize={10.5} fill="#0f172a">Año</text>
+          <text x={bX + bW / 2} y={bY + bH + 31} textAnchor="middle" fontSize={10.5} fill="#0f172a">
+            {locale === 'es' ? 'Año' : 'Year'}
+          </text>
 
           {/* Resumen numérico y leyenda arriba de las curvas */}
           <text x={bX + 8} y={bY + 14} fontSize={9.8} fill="#0f172a">
-            Bosque nativo: {(diagnostic.bn_tot_ini_ha / 1000).toFixed(1)} a {(diagnostic.bn_tot_fin_ha / 1000).toFixed(1)} mil ha ({diagnostic.delta_bn_sp >= 0 ? '+' : ''}{diagnostic.delta_bn_sp.toFixed(1)}%, r = {rStr} %/año)
+            {groupLabels.bn}: {(diagnostic.bn_tot_ini_ha / 1000).toFixed(1)} → {(diagnostic.bn_tot_fin_ha / 1000).toFixed(1)} {locale === 'es' ? 'mil ha' : 'k ha'} ({diagnostic.delta_bn_sp >= 0 ? '+' : ''}{diagnostic.delta_bn_sp.toFixed(1)}%, r = {rStr} {locale === 'es' ? '%/año' : '%/yr'})
           </text>
           <g transform={`translate(${bX + 10}, ${bY + 32})`}>
             {bSeries.map((s, i) => {
@@ -238,7 +268,7 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
           {/* ================= PANEL C ================= */}
           <text x={cX - 48} y={cY - 12} fontSize={15} fontWeight={700} fill="#0f172a">c</text>
           <text x={cX} y={cY - 12} fontSize={12.5} fontWeight={500} fill="#1e293b">
-            Destino de la pérdida de bosque nativo ({diagnostic.anio_inicio}–{diagnostic.anio_fin})
+            {t.fig12APanelC} ({diagnostic.anio_inicio}–{diagnostic.anio_fin})
           </text>
 
           {[0, 0.25, 0.5, 0.75, 1].map((f, i) => {
@@ -266,7 +296,7 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
                 </text>
                 <rect x={cX} y={y} width={Math.max(1, w)} height={barH} fill={t.color} stroke="#1e293b" strokeWidth={0.6} />
                 <text x={cX + w + 7} y={y + barH / 2 + 3.5} fontSize={9.6} fill="#0f172a">
-                  {Math.round(t.ha).toLocaleString('es-CL')} ha ({pct.toFixed(1)}%)
+                  {Math.round(t.ha).toLocaleString(numLocale)} ha ({pct.toFixed(1)}%)
                 </text>
               </g>
             );
@@ -275,7 +305,9 @@ export const FigureMapBiomas12A: React.FC<Props> = ({ species, diagnostic }) => 
           <line x1={cX} y1={cY} x2={cX} y2={cY + cH} stroke="#1e293b" strokeWidth={0.9} />
           <line x1={cX} y1={cY + cH} x2={cX + cW} y2={cY + cH} stroke="#1e293b" strokeWidth={0.9} />
           <text x={cX + cW / 2} y={cY + cH + 33} textAnchor="middle" fontSize={10.5} fill="#0f172a">
-            Bosque nativo convertido entre {diagnostic.anio_inicio} y {diagnostic.anio_fin} (miles ha)
+            {locale === 'es'
+              ? `Hábitat nativo convertido entre ${diagnostic.anio_inicio} y ${diagnostic.anio_fin} (miles ha)`
+              : `Native habitat converted between ${diagnostic.anio_inicio} and ${diagnostic.anio_fin} (thousand ha)`}
           </text>
         </svg>
       </div>

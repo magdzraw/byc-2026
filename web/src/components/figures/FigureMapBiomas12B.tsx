@@ -1,11 +1,13 @@
 import React, { useMemo, useRef } from 'react';
 import { Download } from 'lucide-react';
-import type { MapBiomasDiagnostic, SpeciesKey } from '../../types/models';
+import type { MapBiomasDiagnostic } from '../../types/models';
 import { CLUSTER_PALETTE } from '../../lib/speciesConfig';
 import { downloadSvgAsPng300Dpi, downloadSvgElement } from '../../lib/exportUtils';
+import { useI18n } from '../../lib/i18n';
 
 interface Props {
-  species: SpeciesKey;
+  speciesLabel: string;
+  speciesSlug: string;
   diagnostic: MapBiomasDiagnostic;
 }
 
@@ -34,7 +36,8 @@ function formatRate(v: number): string {
   return `${clean > 0 ? '+' : ''}${clean.toFixed(2)}`;
 }
 
-export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => {
+export const FigureMapBiomas12B: React.FC<Props> = ({ speciesLabel, speciesSlug, diagnostic }) => {
+  const { locale, t } = useI18n();
   const svgRef = useRef<SVGSVGElement>(null);
   const hasStruct = diagnostic.clusters_exposure.length > 0;
   const hasFuego = diagnostic.fuego_disponible && diagnostic.localidades.some((l) => l.fuego_pct_quemado !== null);
@@ -217,21 +220,23 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Figura 12B. Indicadores Ecológicos (Andrén 1994; Puyravaud 2003) y {hasStruct ? 'Exposición por Unidad Genética (Moritz 1994)' : 'Comparación por Localidad'} ({species})
+            {t.fig12BTitle} ({speciesLabel})
           </h3>
           <p className="text-xs text-slate-500">
-            Panel a: bosque nativo remanente vs. tasa anual r (tamaño = {hasFuego ? '% quemado 2013–2025' : '% plantaciones'}). Panel b: paneles alineados con escalas independientes.
+            {locale === 'es'
+              ? `Panel a: hábitat remanente vs. tasa anual r (tamaño = ${hasFuego ? '% quemado' : '% plantaciones'}). Panel b: indicadores alineados con escalas independientes.`
+              : `Panel a: remaining native habitat vs. annual rate r (size = ${hasFuego ? '% burned' : '% plantations'}). Panel b: aligned small multiples with independent axes.`}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => downloadSvgElement(svgRef.current, `figura_mapbiomas_indicadores_${species.toLowerCase()}.svg`)}
+            onClick={() => downloadSvgElement(svgRef.current, `figura_indicadores_${speciesSlug}.svg`)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
           >
             <Download className="w-3.5 h-3.5" /> SVG
           </button>
           <button
-            onClick={() => downloadSvgAsPng300Dpi(svgRef.current, `figura_mapbiomas_indicadores_${species.toLowerCase()}.png`)}
+            onClick={() => downloadSvgAsPng300Dpi(svgRef.current, `figura_indicadores_${speciesSlug}.png`)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-[#0f766e] rounded hover:bg-[#115e59]"
           >
             <Download className="w-3.5 h-3.5" /> PNG 300 dpi
@@ -251,7 +256,7 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
           {/* ================= PANEL A: BIVARIADO ================= */}
           <text x={pX - 54} y={24} fontSize={15} fontWeight={700} fill="#0f172a">a</text>
           <text x={pX} y={24} fontSize={12.5} fontWeight={500} fill="#1e293b">
-            Estado del hábitat y dinámica histórica
+            {locale === 'es' ? 'Estado del hábitat y dinámica histórica' : 'Habitat status & historical rate'}
           </text>
 
           {/* Zona bajo 30% BN y r < 0 */}
@@ -299,7 +304,7 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
             r = 0
           </text>
           <text x={scatter.sx(31.2)} y={pY + 14} fontSize={9.5} fill="#475569">
-            Umbral 30 % (Andrén, 1994)
+            {locale === 'es' ? 'Umbral 30 % (Andrén, 1994)' : '30% threshold (Andrén, 1994)'}
           </text>
 
           {/* Puntos y etiquetas */}
@@ -339,17 +344,17 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
           <line x1={pX} y1={pY} x2={pX} y2={pY + pH} stroke="#1e293b" strokeWidth={0.95} />
           <line x1={pX} y1={pY + pH} x2={pX + pW} y2={pY + pH} stroke="#1e293b" strokeWidth={0.95} />
           <text x={pX + pW / 2} y={pY + pH + 34} textAnchor="middle" fontSize={11} fill="#0f172a">
-            Bosque nativo remanente en {diagnostic.anio_fin} (%)
+            {locale === 'es' ? `Hábitat nativo remanente en ${diagnostic.anio_fin} (%)` : `Remaining native habitat in ${diagnostic.anio_fin} (%)`}
           </text>
           <text x={18} y={pY + pH / 2} transform={`rotate(-90 18 ${pY + pH / 2})`} textAnchor="middle" fontSize={11} fill="#0f172a">
-            Tasa anual de cambio de bosque nativo, r (%/año)
+            {locale === 'es' ? 'Tasa anual de cambio de hábitat nativo, r (%/año)' : 'Annual rate of native habitat change, r (%/yr)'}
           </text>
 
           {/* Leyenda de tamaños en la esquina más libre */}
           <g transform={`translate(${legX}, ${legY})`}>
             <rect x={0} y={0} width={legW} height={legH} rx={4} fill="#ffffff" fillOpacity={0.9} stroke="#cbd5e1" strokeWidth={0.9} />
             <text x={legW / 2} y={15} textAnchor="middle" fontSize={9.5} fontWeight={600} fill="#0f172a">
-              {hasFuego ? 'Área quemada (%)' : 'Plantaciones (%)'}
+              {hasFuego ? (locale === 'es' ? 'Área quemada (%)' : 'Burned area (%)') : (locale === 'es' ? 'Plantaciones (%)' : 'Plantations (%)')}
             </text>
             {scatter.levels.map((lv, idx) => (
               <g key={lv} transform={`translate(28, ${32 + idx * 23})`}>
@@ -363,7 +368,9 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
           {hasStruct ? (
             <g transform={`translate(${pX + pW / 2}, ${H - 36})`}>
               <text x={0} y={-10} textAnchor="middle" fontSize={10.2} fontWeight={600} fill="#0f172a">
-                Grupo STRUCTURE (K = {diagnostic.clusters_exposure.length})
+                {locale === 'es'
+                  ? `Grupo STRUCTURE (K = ${diagnostic.clusters_exposure.length})`
+                  : `STRUCTURE cluster (K = ${diagnostic.clusters_exposure.length})`}
               </text>
               <g transform={`translate(${-(diagnostic.clusters_exposure.length * 56) / 2}, 6)`}>
                 {diagnostic.clusters_exposure.map((_, idx) => (
@@ -392,7 +399,9 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
                 </text>
               ))}
               <text x={170} y={39} textAnchor="middle" fontSize={10} fill="#0f172a">
-                Plantaciones forestales en {diagnostic.anio_fin} (%)
+                {locale === 'es'
+                  ? `Plantaciones forestales en ${diagnostic.anio_fin} (%)`
+                  : `Forest plantations in ${diagnostic.anio_fin} (%)`}
               </text>
             </g>
           )}
@@ -400,7 +409,9 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
           {/* ================= PANEL B: 3 SMALL MULTIPLES ALINEADOS ================= */}
           <text x={sm1X - 115} y={24} fontSize={15} fontWeight={700} fill="#0f172a">b</text>
           <text x={sm1X} y={24} fontSize={12.5} fontWeight={500} fill="#1e293b">
-            {hasStruct ? 'Exposición ponderada por unidad genética' : 'Indicadores por localidad (Norte a Sur)'}
+            {hasStruct
+              ? (locale === 'es' ? 'Exposición ponderada por unidad genética' : 'Ancestry-weighted exposure per genetic cluster')
+              : (locale === 'es' ? 'Indicadores por localidad (Norte a Sur)' : 'Indicators by locality (North to South)')}
           </text>
 
           {/* Columna 1: Tasa r */}
@@ -413,10 +424,10 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
             </text>
           ))}
           <text x={sm1X + sm1W / 2} y={smY + smH + 34} textAnchor="middle" fontSize={10.2} fill="#0f172a">
-            Tasa cambio BN
+            {locale === 'es' ? 'Tasa cambio BN' : 'Habitat rate'}
           </text>
           <text x={sm1X + sm1W / 2} y={smY + smH + 47} textAnchor="middle" fontSize={10.2} fill="#0f172a">
-            r (%/año)
+            {locale === 'es' ? 'r (%/año)' : 'r (%/yr)'}
           </text>
 
           {/* Columna 2: Plantaciones (%) */}
@@ -428,7 +439,7 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
             </text>
           ))}
           <text x={sm2X + sm2W / 2} y={smY + smH + 34} textAnchor="middle" fontSize={10.2} fill="#0f172a">
-            Plantaciones
+            {t.plantations}
           </text>
           <text x={sm2X + sm2W / 2} y={smY + smH + 47} textAnchor="middle" fontSize={10.2} fill="#0f172a">
             {diagnostic.anio_fin} (%)
@@ -446,10 +457,10 @@ export const FigureMapBiomas12B: React.FC<Props> = ({ species, diagnostic }) => 
             </text>
           ))}
           <text x={sm3X + sm3W / 2} y={smY + smH + 34} textAnchor="middle" fontSize={10.2} fill="#0f172a">
-            {hasFuego ? 'Área quemada' : 'Bosque nativo'}
+            {hasFuego ? t.burnedArea : t.nativeForest}
           </text>
           <text x={sm3X + sm3W / 2} y={smY + smH + 47} textAnchor="middle" fontSize={10.2} fill="#0f172a">
-            {hasFuego ? '2013–2025 (%)' : `${diagnostic.anio_fin} (%)`}
+            {hasFuego ? '(%)' : `${diagnostic.anio_fin} (%)`}
           </text>
 
           {/* Filas de barras */}

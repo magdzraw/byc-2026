@@ -19,7 +19,9 @@ evanno_resumen_*.csv
 resumen_amenazas_mapbiomas_*.csv
 vulnerabilidad_clusters_mapbiomas_*.csv
 figura_structure_*.png
+!assets/figura_structure_*.png
 figura_mapbiomas_*.png
+!assets/figura_mapbiomas_*.png
 
 # Web App (build, dependencias y COGs generados en CI desde Release 'mapbiomas')
 web/node_modules/
@@ -28,6 +30,7 @@ web/public/cog/
 web/public/sqljs/
 web/src/wasm/
 web/crates/byc-core/target/
+*.tsbuildinfo
 
 # Sistema operativo y editores
 .DS_Store

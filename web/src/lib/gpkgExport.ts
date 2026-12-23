@@ -5,23 +5,20 @@ import type {
   LocalityPoint,
   MapBiomasDiagnostic,
   OccurrencePoint,
-  SpeciesKey,
 } from '../types/models';
-import { projectUtmSouthWasm } from './workerPool';
+import { projectUtmWasm } from './workerPool';
 
-// Definiciones WKT EPSG:32718 y EPSG:32719 (UTM Chile Sur WGS84) para QGIS
-const WKT_UTM: Record<18 | 19, { epsg: number; name: string; wkt: string }> = {
-  18: {
-    epsg: 32718,
-    name: 'WGS 84 / UTM zone 18S',
-    wkt: 'PROJCS["WGS 84 / UTM zone 18S",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-75],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",10000000],UNIT["metre",1],AUTHORITY["EPSG","32718"]]',
-  },
-  19: {
-    epsg: 32719,
-    name: 'WGS 84 / UTM zone 19S',
-    wkt: 'PROJCS["WGS 84 / UTM zone 19S",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-69],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",10000000],UNIT["metre",1],AUTHORITY["EPSG","32719"]]',
-  },
-};
+/** Genera definición WKT oficial EPSG:326xx (UTM Norte) o EPSG:327xx (UTM Sur) para cualquier zona mundial 1..60. */
+function buildUtmCrs(zone: number, isSouth: boolean): { epsg: number; name: string; wkt: string } {
+  const z = Math.max(1, Math.min(60, Math.round(zone)));
+  const epsg = (isSouth ? 32700 : 32600) + z;
+  const hem = isSouth ? 'S' : 'N';
+  const centralMeridian = z * 6 - 183;
+  const falseNorthing = isSouth ? 10000000 : 0;
+  const name = `WGS 84 / UTM zone ${z}${hem}`;
+  const wkt = `PROJCS["${name}",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",${centralMeridian}],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",${falseNorthing}],UNIT["metre",1],AUTHORITY["EPSG","${epsg}"]]`;
+  return { epsg, name, wkt };
+}
 
 function makeGpkgHeader(srsId: number): Uint8Array {
   // OGC GeoPackage Binary Header (8 bytes sin envelope: 'GP', version=0, flags=0x01 little-endian, srs_id int32)
@@ -83,7 +80,7 @@ function makeCircleRingUtm(cx: number, cy: number, radiusM: number, segments = 4
   return ring;
 }
 
-async function projectRingsToUtm(ringsWgs: number[][][], zone: 18 | 19): Promise<[number, number][][]> {
+async function projectRingsToUtm(ringsWgs: number[][][], zone: number, isSouth: boolean): Promise<[number, number][][]> {
   const result: [number, number][][] = [];
   for (const r of ringsWgs) {
     const flat = new Float64Array(r.length * 2);
@@ -91,7 +88,7 @@ async function projectRingsToUtm(ringsWgs: number[][][], zone: 18 | 19): Promise
       flat[i * 2] = r[i][0];
       flat[i * 2 + 1] = r[i][1];
     }
-    const utm = await projectUtmSouthWasm(flat, zone);
+    const utm = await projectUtmWasm(flat, zone, isSouth);
     const outR: [number, number][] = [];
     for (let i = 0; i < r.length; i++) {
       outR.push([utm[i * 2], utm[i * 2 + 1]]);
@@ -108,10 +105,10 @@ async function projectRingsToUtm(ringsWgs: number[][][], zone: 18 | 19): Promise
 
 /**
  * Construye un archivo OGC GeoPackage 1.2 (.gpkg) 100 % válido para QGIS en el navegador
- * proyectado en UTM Chile Sur (EPSG:32718 o EPSG:32719).
+ * proyectado automáticamente a la zona UTM WGS84 correspondiente (EPSG:326xx Norte o EPSG:327xx Sur).
  */
 export async function buildQgisGeoPackage(params: {
-  species: SpeciesKey;
+  species: string;
   localities: LocalityPoint[];
   occurrences: OccurrencePoint[];
   eooAoo: EooAooResult | null;
@@ -119,14 +116,31 @@ export async function buildQgisGeoPackage(params: {
   consensus: ConsensusResult | null;
   mapbiomas: MapBiomasDiagnostic | null;
   bufferRadiusM?: number;
+  legendProfileId?: string;
+  sourceMode?: string;
 }): Promise<Uint8Array> {
-  const { species, localities, occurrences, eooAoo, biodiversity, consensus, mapbiomas, bufferRadiusM = 7500 } = params;
+  const {
+    species,
+    localities,
+    occurrences,
+    eooAoo,
+    biodiversity,
+    consensus,
+    mapbiomas,
+    bufferRadiusM = 7500,
+    legendProfileId,
+    sourceMode,
+  } = params;
 
   const meanLon = localities.length
     ? localities.reduce((s, l) => s + l.lon, 0) / localities.length
-    : -72.0;
-  const zone: 18 | 19 = meanLon < -72.0 ? 18 : 19;
-  const utmInfo = WKT_UTM[zone];
+    : eooAoo?.lon0 ?? -72.0;
+  const meanLat = localities.length
+    ? localities.reduce((s, l) => s + l.lat, 0) / localities.length
+    : eooAoo?.lat0 ?? -37.0;
+  const zone = Math.max(1, Math.min(60, Math.floor((meanLon + 180) / 6) + 1));
+  const isSouth = meanLat < 0;
+  const utmInfo = buildUtmCrs(zone, isSouth);
   const srsId = utmInfo.epsg;
 
   const sqlMod: any = await import('sql.js');
@@ -175,7 +189,7 @@ export async function buildQgisGeoPackage(params: {
       ('Undefined cartesian SRS', -1, 'NONE', -1, 'undefined', NULL),
       ('Undefined geographic SRS', 0, 'NONE', 0, 'undefined', NULL),
       ('WGS 84 geodetic', 4326, 'EPSG', 4326, 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]', NULL),
-      (?, ?, 'EPSG', ?, ?, 'Proyección UTM Chile Sur para QGIS');`,
+      (?, ?, 'EPSG', ?, ?, 'Global WGS84 UTM projection for QGIS');`,
     [utmInfo.name, srsId, srsId, utmInfo.wkt]
   );
 
@@ -196,7 +210,7 @@ export async function buildQgisGeoPackage(params: {
     db.run(`CREATE TABLE localidades_referencia (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, especie TEXT, codigo TEXT, referencia TEXT, lat DOUBLE, lon DOUBLE);`);
     const flat = new Float64Array(localities.length * 2);
     localities.forEach((l, i) => { flat[i * 2] = l.lon; flat[i * 2 + 1] = l.lat; });
-    const utm = await projectUtmSouthWasm(flat, zone);
+    const utm = await projectUtmWasm(flat, zone, isSouth);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     const stmt = db.prepare(`INSERT INTO localidades_referencia (geom, especie, codigo, referencia, lat, lon) VALUES (?, ?, ?, ?, ?, ?);`);
     localities.forEach((l, i) => {
@@ -213,7 +227,7 @@ export async function buildQgisGeoPackage(params: {
     db.run(`CREATE TABLE ocurrencias_curadas (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, fuente TEXT, subpoblacion TEXT, lat DOUBLE, lon DOUBLE);`);
     const flat = new Float64Array(occurrences.length * 2);
     occurrences.forEach((o, i) => { flat[i * 2] = o.lon; flat[i * 2 + 1] = o.lat; });
-    const utm = await projectUtmSouthWasm(flat, zone);
+    const utm = await projectUtmWasm(flat, zone, isSouth);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     const stmt = db.prepare(`INSERT INTO ocurrencias_curadas (geom, fuente, subpoblacion, lat, lon) VALUES (?, ?, ?, ?, ?);`);
     occurrences.forEach((o, i) => {
@@ -225,22 +239,31 @@ export async function buildQgisGeoPackage(params: {
     registerLayer('ocurrencias_curadas', 'POINT', 'Ocurrencias GBIF + CSV depuradas', [minX, minY, maxX, maxY]);
   }
 
-  // 3. EOO Oficial terrestre
+  // 3. EOO Oficial terrestre y métricas UICN v16
   if (eooAoo && eooAoo.eoo_terrestrial_polys.length > 0) {
-    db.run(`CREATE TABLE eoo_oficial (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, especie TEXT, eoo_km2 DOUBLE, categoria_b1 TEXT);`);
+    db.run(`CREATE TABLE eoo_oficial (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, especie TEXT, eoo_km2 DOUBLE, eoo_iucn_mcp_km2 DOUBLE, n_localidades_est INTEGER, n_subpoblaciones INTEGER, categoria_b1 TEXT, criterio_b_prelim TEXT);`);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    const stmt = db.prepare(`INSERT INTO eoo_oficial (geom, especie, eoo_km2, categoria_b1) VALUES (?, ?, ?, ?);`);
+    const stmt = db.prepare(`INSERT INTO eoo_oficial (geom, especie, eoo_km2, eoo_iucn_mcp_km2, n_localidades_est, n_subpoblaciones, categoria_b1, criterio_b_prelim) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`);
     for (const poly of eooAoo.eoo_terrestrial_polys) {
-      const rings = await projectRingsToUtm(poly, zone);
+      const rings = await projectRingsToUtm(poly, zone, isSouth);
       for (const r of rings) {
         for (const [x, y] of r) {
           minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
         }
       }
-      stmt.run([encodeGpkgPolygon(srsId, rings), species, eooAoo.eoo_terrestrial_km2, eooAoo.b1_category]);
+      stmt.run([
+        encodeGpkgPolygon(srsId, rings),
+        species,
+        eooAoo.eoo_terrestrial_km2,
+        eooAoo.eoo_iucn_km2,
+        eooAoo.n_locations_est,
+        eooAoo.n_subpopulations_est,
+        eooAoo.b1_category,
+        eooAoo.criterion_b_preliminary,
+      ]);
     }
     stmt.free();
-    registerLayer('eoo_oficial', 'POLYGON', 'EOO terrestre oficial (Criterio B1)', [minX, minY, maxX, maxY]);
+    registerLayer('eoo_oficial', 'POLYGON', 'EOO terrestre oficial y diagnóstico UICN v16 (Criterio B)', [minX, minY, maxX, maxY]);
   }
 
   // 4. Celdas AOO 2x2 km
@@ -249,7 +272,7 @@ export async function buildQgisGeoPackage(params: {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     const stmt = db.prepare(`INSERT INTO aoo_uicn_2km (geom, celda_id, area_km2) VALUES (?, ?, ?);`);
     for (let i = 0; i < eooAoo.aoo_2km_squares.length; i++) {
-      const rings = await projectRingsToUtm([eooAoo.aoo_2km_squares[i]], zone);
+      const rings = await projectRingsToUtm([eooAoo.aoo_2km_squares[i]], zone, isSouth);
       for (const [x, y] of rings[0]) {
         minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
       }
@@ -259,17 +282,17 @@ export async function buildQgisGeoPackage(params: {
     registerLayer('aoo_uicn_2km', 'POLYGON', 'Grilla AOO optimizada 2x2 km (Criterio B2)', [minX, minY, maxX, maxY]);
   }
 
-  // 5. Malla hexagonal de biodiversidad
+  // 5. Malla hexagonal de biodiversidad (incluye números de Hill q1 y q2)
   if (biodiversity && biodiversity.cells.length > 0) {
-    db.run(`CREATE TABLE biodiversidad_hexagonos (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, hex_id INTEGER, n_registros INTEGER, riqueza_s INTEGER, shannon_h DOUBLE, pielou_j DOUBLE, simpson_1_d DOUBLE, cobertura_c DOUBLE, sp_dominante TEXT);`);
+    db.run(`CREATE TABLE biodiversidad_hexagonos (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, hex_id INTEGER, n_registros INTEGER, riqueza_s INTEGER, shannon_h DOUBLE, hill_q1 DOUBLE, hill_q2 DOUBLE, pielou_j DOUBLE, simpson_1_d DOUBLE, cobertura_c DOUBLE, sp_dominante TEXT);`);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    const stmt = db.prepare(`INSERT INTO biodiversidad_hexagonos (geom, hex_id, n_registros, riqueza_s, shannon_h, pielou_j, simpson_1_d, cobertura_c, sp_dominante) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`);
+    const stmt = db.prepare(`INSERT INTO biodiversidad_hexagonos (geom, hex_id, n_registros, riqueza_s, shannon_h, hill_q1, hill_q2, pielou_j, simpson_1_d, cobertura_c, sp_dominante) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`);
     for (const c of biodiversity.cells) {
-      const rings = await projectRingsToUtm([c.ring_wgs84], zone);
+      const rings = await projectRingsToUtm([c.ring_wgs84], zone, isSouth);
       for (const [x, y] of rings[0]) {
         minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
       }
-      stmt.run([encodeGpkgPolygon(srsId, rings), c.hex_id, c.n_registros, c.riqueza_s, c.shannon_h, c.pielou_j, c.simpson_1_d, c.cobertura_c, c.sp_dominante]);
+      stmt.run([encodeGpkgPolygon(srsId, rings), c.hex_id, c.n_registros, c.riqueza_s, c.shannon_h, c.hill_q1, c.hill_q2, c.pielou_j, c.simpson_1_d, c.cobertura_c, c.sp_dominante]);
     }
     stmt.free();
     registerLayer('biodiversidad_hexagonos', 'POLYGON', 'Malla hexagonal de flora vascular acompañante', [minX, minY, maxX, maxY]);
@@ -287,22 +310,22 @@ export async function buildQgisGeoPackage(params: {
       const pop = consensus.populations[i];
       const loc = locMap.get(pop.pop_name.toUpperCase()) ?? localities[i];
       if (!loc) continue;
-      const utm = await projectUtmSouthWasm(new Float64Array([loc.lon, loc.lat]), zone);
+      const utm = await projectUtmWasm(new Float64Array([loc.lon, loc.lat]), zone, isSouth);
       const x = utm[0], y = utm[1];
       minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
       stmt.run([encodeGpkgPoint(srsId, x, y), pop.pop_name, pop.n_ind, `K${pop.cluster_dom}`, pop.q_max, pop.entropy_q, pop.estado_mezcla, ...pop.q]);
     }
     stmt.free();
-    registerLayer('estructura_genetica_q', 'POINT', `Ancestría bayesiana consensuada (K=${consensus.k})`, [minX, minY, maxX, maxY]);
+    registerLayer('estructura_genetica_q', 'POINT', `Ancestría bayesiana consensuada (K=${consensus.k}, Modo Mayor ${consensus.major_mode_reps}/${consensus.total_reps_for_k})`, [minX, minY, maxX, maxY]);
   }
 
-  // 7. Buffers de amenazas MapBiomas 7,5 km
+  // 7. Buffers de amenazas MapBiomas
   if (mapbiomas && mapbiomas.localidades.length > 0) {
     db.run(`CREATE TABLE mapbiomas_amenazas_localidades (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, codigo TEXT, comuna TEXT, escala_lulc TEXT, pct_bn_2024 DOUBLE, tasa_r_puyravaud DOUBLE, pct_plantaciones DOUBLE, pct_reemplazo_pf DOUBLE, umbral_30_bn TEXT, fuego_pct_quemado DOUBLE, fuego_freq_max INTEGER, fuego_ultimo_anio INTEGER, cluster_dom TEXT);`);
     const stmt = db.prepare(`INSERT INTO mapbiomas_amenazas_localidades (geom, codigo, comuna, escala_lulc, pct_bn_2024, tasa_r_puyravaud, pct_plantaciones, pct_reemplazo_pf, umbral_30_bn, fuego_pct_quemado, fuego_freq_max, fuego_ultimo_anio, cluster_dom) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const r of mapbiomas.localidades) {
-      const utm = await projectUtmSouthWasm(new Float64Array([r.lon, r.lat]), zone);
+      const utm = await projectUtmWasm(new Float64Array([r.lon, r.lat]), zone, isSouth);
       const ring = makeCircleRingUtm(utm[0], utm[1], bufferRadiusM, 48);
       for (const [x, y] of ring) {
         minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
@@ -324,8 +347,34 @@ export async function buildQgisGeoPackage(params: {
       ]);
     }
     stmt.free();
-    registerLayer('mapbiomas_amenazas_localidades', 'POLYGON', `Buffers ${bufferRadiusM / 1000} km con indicadores MapBiomas Chile`, [minX, minY, maxX, maxY]);
+    registerLayer('mapbiomas_amenazas_localidades', 'POLYGON', `Buffers ${bufferRadiusM / 1000} km con indicadores MapBiomas`, [minX, minY, maxX, maxY]);
   }
+
+  // 8. Tabla de proveniencia y metadatos reproducibles (OGC attributes)
+  db.run(`CREATE TABLE byc_provenance_metadata (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, value TEXT NOT NULL);`);
+  const metaRows: [string, string][] = [
+    ['software', 'BYC-2026 Conservation & Landscape Genetics Platform (Rust/WASM)'],
+    ['exported_at_iso', new Date().toISOString()],
+    ['species', String(species)],
+    ['crs_epsg', `EPSG:${srsId} (${utmInfo.name})`],
+    ['buffer_radius_m', String(bufferRadiusM)],
+    ['iucn_eoo_mcp_km2', eooAoo ? String(eooAoo.eoo_iucn_km2) : 'NA'],
+    ['iucn_aoo_2km_km2', eooAoo ? String(eooAoo.aoo_2km_km2) : 'NA'],
+    ['iucn_locations_est', eooAoo ? String(eooAoo.n_locations_est) : 'NA'],
+    ['iucn_criterion_b_prelim', eooAoo?.criterion_b_preliminary ?? 'NA'],
+    ['genetics_k_active', consensus ? String(consensus.k) : 'NA'],
+    ['genetics_rhat', consensus?.rhat_active_k ? String(consensus.rhat_active_k) : 'NA'],
+    ['genetics_modes', consensus ? `${consensus.major_mode_reps}/${consensus.total_reps_for_k} (${consensus.n_modes} modos)` : 'NA'],
+    ['mapbiomas_mode', mapbiomas?.modo ?? 'NA'],
+    ['legend_profile_id', legendProfileId ?? mapbiomas?.legend_profile_id ?? 'NA'],
+    ['occurrence_source_mode', sourceMode ?? 'GBIF_PLUS_CSV'],
+  ];
+  const mStmt = db.prepare(`INSERT INTO byc_provenance_metadata (key, value) VALUES (?, ?);`);
+  for (const [k, v] of metaRows) mStmt.run([k, v]);
+  mStmt.free();
+  db.run(
+    `INSERT INTO gpkg_contents (table_name, data_type, identifier, description) VALUES ('byc_provenance_metadata', 'attributes', 'byc_provenance_metadata', 'Metadatos de reproducibilidad y proveniencia del análisis');`
+  );
 
   const data = db.export();
   db.close();

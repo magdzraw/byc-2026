@@ -20,6 +20,7 @@ import type {
   PopConsensusRow,
 } from '../types/models';
 import { CLUSTER_PALETTE } from '../lib/speciesConfig';
+import { useI18n } from '../lib/i18n';
 
 interface Props {
   localities: LocalityPoint[];
@@ -36,51 +37,42 @@ interface Props {
   onExportCsv: () => void;
 }
 
-/** Diagrama técnico SVG en trazo fino blanco: Perfil estratigráfico del buffer 7,5 km */
-const CoverageProfileSvg: React.FC<{ threat: LocalityThreatRow | null }> = ({ threat }) => {
-  const bn = threat?.pct_bn_fin ?? 45;
-  const pf = threat?.pct_pf_fin ?? 25;
-  const mat = (threat?.pct_matorral_fin ?? 15) + (threat?.pct_agro_fin ?? 10);
+const CoverageProfileSvg: React.FC<{ threat: LocalityThreatRow | null; hasData: boolean }> = ({ threat, hasData }) => {
+  const bn = hasData ? threat?.pct_bn_fin ?? 45 : 33;
+  const pf = hasData ? threat?.pct_pf_fin ?? 25 : 33;
+  const mat = hasData ? (threat?.pct_matorral_fin ?? 15) + (threat?.pct_agro_fin ?? 10) : 34;
   const tot = Math.max(1, bn + pf + mat);
   const totalH = 92;
   const hBn = Math.max(10, (bn / tot) * totalH);
   const hPf = Math.max(8, (pf / tot) * totalH);
   const hMat = Math.max(8, totalH - hBn - hPf);
-  const fuego = threat?.fuego_pct_quemado ?? 0;
+  const fuego = hasData ? threat?.fuego_pct_quemado ?? 0 : 0;
 
   return (
     <svg width="78" height="122" viewBox="0 0 78 122" fill="none" className="shrink-0">
-      {/* Eje vertical central de referencia */}
       <line x1="39" y1="4" x2="39" y2="118" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1" />
-      {/* Corona de radar / buffer superior */}
       <ellipse cx="39" cy="14" rx="22" ry="5" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="1" />
       <line x1="25" y1="9" x2="53" y2="9" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="0.9" />
-
-      {/* Cilindro técnico estratigráfico */}
-      {/* Estrato 1: Bosque Nativo */}
       <rect
         x="17"
         y="16"
         width="44"
         height={hBn}
         stroke="#FFFFFF"
-        strokeOpacity="0.88"
+        strokeOpacity={hasData ? 0.88 : 0.35}
         strokeWidth="1.1"
         fill="#FFFFFF"
-        fillOpacity="0.14"
+        fillOpacity={hasData ? 0.14 : 0.04}
       />
-      {/* Tramado diagonal fino en Bosque Nativo */}
       <line x1="17" y1="16" x2="39" y2={16 + hBn} stroke="#FFFFFF" strokeOpacity="0.3" strokeWidth="0.8" />
       <line x1="61" y1="16" x2="39" y2={16 + hBn} stroke="#FFFFFF" strokeOpacity="0.3" strokeWidth="0.8" />
-
-      {/* Estrato 2: Plantaciones */}
       <rect
         x="17"
         y={16 + hBn}
         width="44"
         height={hPf}
         stroke="#FFFFFF"
-        strokeOpacity="0.68"
+        strokeOpacity={hasData ? 0.68 : 0.3}
         strokeWidth="1"
         fill="none"
       />
@@ -94,21 +86,17 @@ const CoverageProfileSvg: React.FC<{ threat: LocalityThreatRow | null }> = ({ th
         strokeDasharray="3 2"
         strokeWidth="0.8"
       />
-
-      {/* Estrato 3: Otros / Matorral */}
       <rect
         x="17"
         y={16 + hBn + hPf}
         width="44"
         height={hMat}
         stroke="#FFFFFF"
-        strokeOpacity="0.45"
+        strokeOpacity={hasData ? 0.45 : 0.25}
         strokeWidth="0.9"
         fill="#000000"
         fillOpacity="0.15"
       />
-
-      {/* Marca lateral de exposición a fuego si > 0 */}
       {fuego > 0.5 && (
         <g>
           <line
@@ -123,14 +111,11 @@ const CoverageProfileSvg: React.FC<{ threat: LocalityThreatRow | null }> = ({ th
           <circle cx="66" cy="16" r="2.2" fill="#F97316" />
         </g>
       )}
-
-      {/* Cierre elíptico base */}
       <ellipse cx="39" cy={16 + totalH} rx="22" ry="4.5" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="1" />
     </svg>
   );
 };
 
-/** Diagrama técnico SVG en trazo fino blanco: Ancestría Bayesiana K de la población */
 const AncestryDiagramSvg: React.FC<{ pop: PopConsensusRow; k: number }> = ({ pop, k }) => {
   const cx = 39;
   const cy = 58;
@@ -141,11 +126,9 @@ const AncestryDiagramSvg: React.FC<{ pop: PopConsensusRow; k: number }> = ({ pop
 
   return (
     <svg width="78" height="122" viewBox="0 0 78 122" fill="none" className="shrink-0">
-      {/* Retícula técnica polar */}
       <circle cx={cx} cy={cy} r={rOuter + 5} stroke="#FFFFFF" strokeOpacity="0.22" strokeDasharray="2 3" strokeWidth="0.9" />
       <line x1={cx} y1="14" x2={cx} y2="104" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="0.8" />
       <line x1="6" y1={cy} x2="72" y2={cy} stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="0.8" />
-
       {pop.q.map((val, idx) => {
         const frac = val / tot;
         if (frac < 0.005) return null;
@@ -179,7 +162,6 @@ const AncestryDiagramSvg: React.FC<{ pop: PopConsensusRow; k: number }> = ({ pop
           <path key={idx} d={path} fill={color} fillOpacity="0.82" stroke="#FFFFFF" strokeWidth="0.9" />
         );
       })}
-
       <circle cx={cx} cy={cy} r={rInner} stroke="#FFFFFF" strokeOpacity="0.7" strokeWidth="1" fill="#0E3D28" />
       <text x={cx} y={cy + 3.5} textAnchor="middle" fill="#FFFFFF" fontSize="9.5" fontFamily="IBM Plex Mono" fontWeight="600">
         K={k}
@@ -205,10 +187,10 @@ export const LocalityDetailCard: React.FC<Props> = ({
   onExportGpkg,
   onExportCsv,
 }) => {
+  const { locale, t } = useI18n();
   const [actionsOpen, setActionsOpen] = useState(false);
   const [diagramMode, setDiagramMode] = useState<'coverage' | 'ancestry'>('coverage');
 
-  // Cambiar automáticamente al diagrama de ancestría cuando el usuario corre el módulo Bayesiano
   useEffect(() => {
     if (consensus) setDiagramMode('ancestry');
     else setDiagramMode('coverage');
@@ -217,6 +199,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
   const loc = localities[selectedIndex] ?? localities[0] ?? null;
   if (!loc) return null;
 
+  const hasThreatData = Boolean(mapbiomas && mapbiomas.modo !== 'SIN_DATOS');
   const threat =
     mapbiomas?.localidades.find((l) => l.codigo.toUpperCase() === loc.codigo.toUpperCase()) ?? null;
   const popCons =
@@ -235,6 +218,20 @@ export const LocalityDetailCard: React.FC<Props> = ({
     onSelectIndex(next);
   };
 
+  const formattedCoords = `${Math.abs(loc.lat).toFixed(4)}°${loc.lat < 0 ? 'S' : 'N'}, ${Math.abs(loc.lon).toFixed(4)}°${loc.lon < 0 ? (locale === 'es' ? 'O' : 'W') : 'E'}`;
+  const locHeaderSub =
+    threat && threat.comuna && threat.region
+      ? `${threat.comuna}, ${threat.region}`
+      : threat?.comuna || loc.referencia || 'Global';
+
+  const mixLabel = popCons
+    ? popCons.admixture_code === 'PURE'
+      ? t.pureState
+      : popCons.admixture_code === 'ADMIXED'
+        ? t.admixedState
+        : popCons.estado_mezcla
+    : '';
+
   if (!open) {
     return (
       <div className="fixed right-4 bottom-4 z-20">
@@ -243,7 +240,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
           className="emerald-card text-white px-4 py-2.5 rounded-full text-xs font-medium border border-white/15 flex items-center gap-2"
         >
           <MapPin className="w-3.5 h-3.5 text-[#86EFAC]" />
-          Ficha {loc.codigo} ({selectedIndex + 1}/{localities.length})
+          {loc.codigo} ({selectedIndex + 1}/{localities.length})
         </button>
       </div>
     );
@@ -251,26 +248,23 @@ export const LocalityDetailCard: React.FC<Props> = ({
 
   return (
     <aside className="fixed right-4 top-4 bottom-4 z-30 w-[336px] max-w-[calc(100vw-2rem)] rounded-[24px] emerald-card border border-white/[0.16] text-white flex flex-col overflow-hidden">
-      {/* Parte superior: ubicación + título localidad + métricas 2×2 */}
       <div className="p-5 pb-4 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2 text-[11.5px] text-white/80">
           <div className="flex items-center gap-1.5 min-w-0">
             <MapPin className="w-3.5 h-3.5 shrink-0 text-[#86EFAC]" />
-            <span className="truncate">
-              {threat ? `${threat.comuna}, ${threat.region}` : 'Chile centro-sur'}
-            </span>
+            <span className="truncate">{locHeaderSub}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={() => onOpenTab('mapbiomas')}
-              title="Abrir vista completa MapBiomas"
+              title={t.viewThreats}
               className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
             >
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={onToggleOpen}
-              title="Minimizar ficha"
+              title={t.cancel}
               className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
             >
               <X className="w-3.5 h-3.5" />
@@ -278,13 +272,12 @@ export const LocalityDetailCard: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Nombre de localidad + badges de estado a la derecha */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[26px] leading-[1.08] font-light tracking-[-0.02em] text-white truncate">
+            <h2 className="text-[24px] leading-[1.08] font-light tracking-[-0.02em] text-white truncate">
               {loc.referencia}
             </h2>
-            <div className="text-[18px] font-light font-mono text-white/85 mt-0.5">
+            <div className="text-[17px] font-light font-mono text-white/85 mt-0.5 truncate">
               {loc.codigo}
             </div>
           </div>
@@ -294,9 +287,9 @@ export const LocalityDetailCard: React.FC<Props> = ({
               {rceStatus.split(' ')[0]}
               <span className="w-1.5 h-1.5 rounded-sm bg-[#60A5FA]" />
             </span>
-            {threat && (
+            {hasThreatData && threat && threat.umbral_30_code !== 'NO_DATA' && (
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium bg-white/12 text-white/95">
-                {threat.pct_bn_fin < 30 ? 'Bajo 30% BN' : 'Sobre 30% BN'}
+                {threat.pct_bn_fin < 30 ? t.below30Short : t.above30Short}
                 <span
                   className={`w-1.5 h-1.5 rounded-sm ${
                     threat.pct_bn_fin < 30 ? 'bg-[#FB923C]' : 'bg-[#4ADE80]'
@@ -304,36 +297,40 @@ export const LocalityDetailCard: React.FC<Props> = ({
                 />
               </span>
             )}
-            {threat?.fuego_ultimo_anio && (
+            {hasThreatData && threat?.fuego_ultimo_anio && (
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium bg-white/12 text-white/95">
-                Fuego {threat.fuego_ultimo_anio}
+                {locale === 'es' ? 'Fuego' : 'Fire'} {threat.fuego_ultimo_anio}
                 <span className="w-1.5 h-1.5 rounded-sm bg-[#F97316]" />
               </span>
             )}
           </div>
         </div>
 
-        {/* Grilla 2×2 de indicadores de localidad + botón Acciones */}
+        {/* Grilla 2x2 */}
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 pt-1">
           <div>
-            <div className="text-[10.5px] text-white/65">Bosque nativo {mapbiomas?.anio_fin ?? 2024}</div>
+            <div className="text-[10.5px] text-white/65">
+              {t.nativeForest} {hasThreatData ? mapbiomas?.anio_fin : ''}
+            </div>
             <div className="text-[20px] font-light font-mono tabular-nums mt-0.5">
-              {threat ? `${threat.pct_bn_fin.toFixed(1)}%` : '—'}
+              {hasThreatData && threat ? `${threat.pct_bn_fin.toFixed(1)}%` : t.noDataShort}
             </div>
           </div>
           <div>
-            <div className="text-[10.5px] text-white/65">Plantaciones</div>
+            <div className="text-[10.5px] text-white/65">{t.plantations}</div>
             <div className="text-[20px] font-light font-mono tabular-nums mt-0.5">
-              {threat ? `${threat.pct_pf_fin.toFixed(1)}%` : '—'}
+              {hasThreatData && threat ? `${threat.pct_pf_fin.toFixed(1)}%` : t.noDataShort}
             </div>
           </div>
           <div>
-            <div className="text-[10.5px] text-white/65">Tasa anual r</div>
+            <div className="text-[10.5px] text-white/65">{t.annualRateR}</div>
             <div className="text-[20px] font-light font-mono tabular-nums mt-0.5">
-              {threat && threat.tasa_puyravaud_r !== null
+              {hasThreatData && threat && threat.tasa_puyravaud_r !== null
                 ? `${threat.tasa_puyravaud_r >= 0 ? '+' : ''}${threat.tasa_puyravaud_r.toFixed(2)}`
-                : '—'}
-              <span className="text-[10px] text-white/60 ml-1">%/a</span>
+                : t.noDataShort}
+              <span className="text-[10px] text-white/60 ml-1">
+                {locale === 'es' ? '%/a' : '%/yr'}
+              </span>
             </div>
           </div>
           <div className="flex flex-col justify-end relative">
@@ -341,7 +338,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
               onClick={() => setActionsOpen((o) => !o)}
               className="w-full py-2 px-3 rounded-full bg-white/14 hover:bg-white/22 border border-white/15 text-[11.5px] font-medium flex items-center justify-between transition-colors"
             >
-              <span>Acciones</span>
+              <span>{t.actions}</span>
               {actionsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
 
@@ -355,7 +352,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
                   className="w-full px-2.5 py-2 rounded-xl hover:bg-white/12 flex items-center gap-2 text-left"
                 >
                   <Flame className="w-3.5 h-3.5 text-[#FDBA74]" />
-                  Ver amenazas MapBiomas
+                  {t.viewThreats}
                 </button>
                 <button
                   onClick={() => {
@@ -365,7 +362,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
                   className="w-full px-2.5 py-2 rounded-xl hover:bg-white/12 flex items-center gap-2 text-left"
                 >
                   <Dna className="w-3.5 h-3.5 text-[#86EFAC]" />
-                  Abrir módulo Genética
+                  {t.openGenetics}
                 </button>
                 <button
                   onClick={() => {
@@ -375,7 +372,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
                   className="w-full px-2.5 py-2 rounded-xl hover:bg-white/12 flex items-center gap-2 text-left"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-white/80" />
-                  Exportar CSV amenazas
+                  {t.exportThreatsCsv}
                 </button>
                 <button
                   onClick={() => {
@@ -385,7 +382,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
                   className="w-full px-2.5 py-2 rounded-xl hover:bg-white/12 flex items-center gap-2 text-left"
                 >
                   <Download className="w-3.5 h-3.5 text-white/80" />
-                  Exportar QGIS (.gpkg)
+                  {t.exportGpkg}
                 </button>
               </div>
             )}
@@ -393,20 +390,22 @@ export const LocalityDetailCard: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Sub-panel inferior translúcido con diagrama SVG técnico + tabla de atributos */}
+      {/* Sub-panel inferior */}
       <div className="flex-1 min-h-0 mx-3 mb-3 rounded-[18px] bg-black/20 border border-white/10 p-4 flex flex-col justify-between overflow-y-auto">
         <div>
           <div className="flex items-start justify-between gap-2 mb-3">
             <div>
               <div className="text-[14px] font-normal text-white leading-snug">
                 {activeDiagram === 'ancestry'
-                  ? `Ancestría Bayesiana (K=${consensus?.k})`
-                  : `Perfil del Paisaje (${(bufferRadiusM / 1000).toFixed(1)} km)`}
+                  ? `${t.bayesianAncestry} (K=${consensus?.k})`
+                  : `${t.landscapeProfile} (${(bufferRadiusM / 1000).toFixed(1)} km)`}
               </div>
               <div className="text-[11px] text-white/65 mt-0.5">
                 {activeDiagram === 'ancestry'
-                  ? `CLUMPP ${consensus?.clumpp_similarity.toFixed(3)} · ${popCons?.estado_mezcla}`
-                  : threat?.escala_lulc ?? 'MapBiomas Col. 2.0 + Fuego'}
+                  ? `CLUMPP ${consensus?.clumpp_similarity.toFixed(3)} · ${mixLabel}`
+                  : hasThreatData
+                    ? threat?.escala_lulc ?? mapbiomas?.raster_source_label
+                    : t.noRasterTitle}
               </div>
             </div>
 
@@ -418,7 +417,7 @@ export const LocalityDetailCard: React.FC<Props> = ({
                     activeDiagram === 'coverage' ? 'bg-white/20 text-white font-medium' : 'text-white/60'
                   }`}
                 >
-                  Uso
+                  {t.tabUse}
                 </button>
                 <button
                   onClick={() => setDiagramMode('ancestry')}
@@ -426,26 +425,25 @@ export const LocalityDetailCard: React.FC<Props> = ({
                     activeDiagram === 'ancestry' ? 'bg-white/20 text-white font-medium' : 'text-white/60'
                   }`}
                 >
-                  Gen
+                  {t.tabGen}
                 </button>
               </div>
             )}
           </div>
 
-          {/* Métricas destacadas + Diagrama técnico SVG a la derecha */}
           <div className="flex items-center justify-between gap-3">
             <div className="space-y-3 min-w-0 flex-1">
               {activeDiagram === 'ancestry' && popCons ? (
                 <>
                   <div>
-                    <div className="text-[10.5px] text-white/65">Clúster dominante</div>
+                    <div className="text-[10.5px] text-white/65">{t.dominantCluster}</div>
                     <div className="text-[19px] font-light font-mono mt-0.5">
                       K{popCons.cluster_dom}{' '}
                       <span className="text-[11px] text-white/70">({(popCons.q_max * 100).toFixed(0)}%)</span>
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10.5px] text-white/65">Individuos / Entropía H</div>
+                    <div className="text-[10.5px] text-white/65">{t.individualsEntropy}</div>
                     <div className="text-[18px] font-light font-mono mt-0.5">
                       {popCons.n_ind}{' '}
                       <span className="text-[11px] text-white/70">· {popCons.entropy_q.toFixed(2)}</span>
@@ -455,17 +453,17 @@ export const LocalityDetailCard: React.FC<Props> = ({
               ) : (
                 <>
                   <div>
-                    <div className="text-[10.5px] text-white/65">Área quemada (2013–2025)</div>
+                    <div className="text-[10.5px] text-white/65">{t.burnedArea}</div>
                     <div className="text-[19px] font-light font-mono mt-0.5">
-                      {threat?.fuego_pct_quemado !== null && threat?.fuego_pct_quemado !== undefined
+                      {hasThreatData && threat?.fuego_pct_quemado !== null && threat?.fuego_pct_quemado !== undefined
                         ? `${threat.fuego_pct_quemado.toFixed(1)}%`
-                        : '0.0%'}
+                        : t.noDataShort}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10.5px] text-white/65">Reemplazo BN → Plantac.</div>
+                    <div className="text-[10.5px] text-white/65">{t.replacementBnPf}</div>
                     <div className="text-[19px] font-light font-mono mt-0.5">
-                      {threat ? `${threat.pct_reemplazo_pf.toFixed(1)}%` : '—'}
+                      {hasThreatData && threat ? `${threat.pct_reemplazo_pf.toFixed(1)}%` : t.noDataShort}
                     </div>
                   </div>
                 </>
@@ -475,55 +473,55 @@ export const LocalityDetailCard: React.FC<Props> = ({
             {activeDiagram === 'ancestry' && popCons && consensus ? (
               <AncestryDiagramSvg pop={popCons} k={consensus.k} />
             ) : (
-              <CoverageProfileSvg threat={threat} />
+              <CoverageProfileSvg threat={threat} hasData={hasThreatData} />
             )}
           </div>
 
-          {/* Lista compacta de atributos */}
           <dl className="mt-3 pt-3 border-t border-white/10 space-y-1.5 text-[11px]">
             <div className="flex justify-between gap-2">
-              <dt className="text-white/60">Coordenadas</dt>
-              <dd className="font-mono text-white/95">
-                {loc.lat.toFixed(4)}°, {loc.lon.toFixed(4)}°
-              </dd>
+              <dt className="text-white/60">{t.coordinatesLabel}</dt>
+              <dd className="font-mono text-white/95">{formattedCoords}</dd>
             </div>
             <div className="flex justify-between gap-2">
-              <dt className="text-white/60">Vector principal</dt>
+              <dt className="text-white/60">{t.mainDriver}</dt>
               <dd className="text-white/95 text-right truncate max-w-[165px]">
-                {threat?.vector_perdida_dom ?? 'En evaluación'}
+                {hasThreatData ? threat?.vector_perdida_dom ?? t.noDataShort : t.noDataShort}
               </dd>
             </div>
             <div className="flex justify-between gap-2">
-              <dt className="text-white/60">Recurrencia fuego</dt>
+              <dt className="text-white/60">{t.fireRecurrence}</dt>
               <dd className="font-mono text-white/95">
-                {threat?.fuego_freq_max ? `${threat.fuego_freq_max} eventos` : 'Sin registro'}
+                {hasThreatData && threat?.fuego_freq_max
+                  ? `${threat.fuego_freq_max} ${t.events}`
+                  : t.noFireRecord}
               </dd>
             </div>
             <div className="flex justify-between gap-2">
-              <dt className="text-white/60">Subcriterio B(b)(iii)</dt>
+              <dt className="text-white/60">{t.subcriterionB}</dt>
               <dd className="text-[#86EFAC] font-medium text-right">
-                {mapbiomas?.subcriterio_b_b_iii.toLowerCase().includes('respaldado') ? 'Respaldado' : 'Evaluado'}
+                {!hasThreatData
+                  ? t.noDataShort
+                  : mapbiomas?.subcriterio_b_b_iii.toLowerCase().includes('respaldado')
+                    ? t.supported
+                    : t.evaluated}
               </dd>
             </div>
           </dl>
         </div>
 
-        {/* Paginación circular ← → para navegar localidades */}
         <div className="mt-4 pt-2 flex items-center justify-between">
           <span className="text-[11px] font-mono text-white/65">
-            Sitio {selectedIndex + 1} / {localities.length}
+            {t.siteCounter} {selectedIndex + 1} / {localities.length}
           </span>
           <div className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 p-1">
             <button
               onClick={handlePrev}
-              title="Localidad anterior"
               className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={handleNext}
-              title="Localidad siguiente"
               className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors"
             >
               <ArrowRight className="w-3.5 h-3.5" />

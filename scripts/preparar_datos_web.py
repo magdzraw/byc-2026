@@ -177,7 +177,7 @@ def preparar_vectores_chile(map_nombre: dict[str, str]) -> None:
     gdf_c["com_key"] = gdf_c["NAME_3"].map(normalizar_comuna)
     gdf_c["mb_comuna"] = gdf_c["com_key"].map(map_nombre).fillna(gdf_c["NAME_3"])
 
-    # 1. Comunas simplificadas (tolerancia ~0.008 deg ≈ 800 m — excelente equilibrio peso/precisión)
+    # 1. Comunas simplificadas (tolerancia ~0.008 deg ≈ 800 m, equilibrio peso/precisión)
     gdf_com_out = gdf_c[["NAME_1", "mb_comuna", "com_key", "geometry"]].copy()
     gdf_com_out["geometry"] = gdf_com_out.geometry.simplify(0.008, preserve_topology=True)
     # Limitar coordenadas a 4 decimales para tamaño compacto

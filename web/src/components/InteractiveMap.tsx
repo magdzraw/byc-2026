@@ -10,7 +10,9 @@ import type {
   OccurrencePoint,
 } from '../types/models';
 import { CLUSTER_PALETTE, puyravaudColor } from '../lib/speciesConfig';
-import { rgbaToDataUrl } from '../lib/exportUtils';
+import type { IdwSurfaceResult } from '../lib/idwAncestry';
+import { rgba4326ToMercatorDataUrl } from '../lib/exportUtils';
+import { useI18n } from '../lib/i18n';
 
 export type MapTheme = 'dark' | 'light';
 
@@ -20,8 +22,12 @@ interface Props {
   eooAoo: EooAooResult | null;
   biodiversity: BiodiversityResult | null;
   consensus: ConsensusResult | null;
+  idwSurface?: IdwSurfaceResult | null;
+  idwEnabled?: boolean;
+  onToggleIdw?: () => void;
   mapbiomas: MapBiomasDiagnostic | null;
   regionesGeo?: any;
+  isChileContext?: boolean;
   bufferRadiusM: number;
   theme: MapTheme;
   regionalScope?: 'species_regions' | 'all_centro_sur';
@@ -144,8 +150,12 @@ export const InteractiveMap: React.FC<Props> = ({
   eooAoo,
   biodiversity,
   consensus,
+  idwSurface = null,
+  idwEnabled = false,
+  onToggleIdw,
   mapbiomas,
   regionesGeo,
+  isChileContext = true,
   bufferRadiusM,
   theme,
   regionalScope = 'species_regions',
@@ -156,6 +166,7 @@ export const InteractiveMap: React.FC<Props> = ({
   rightPanelOpen = true,
   className = 'w-full h-full',
 }) => {
+  const { locale, t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -314,9 +325,9 @@ export const InteractiveMap: React.FC<Props> = ({
       if (map.getSource(sourceId)) map.removeSource(sourceId);
     };
 
-    // 0. Contorno administrativo sutil de las regiones chilenas
+    // 0. Contorno administrativo sutil de las regiones chilenas (solo en contexto Chile)
     removeIfExists(['reg-outline'], 'reg-src');
-    if (regionesGeo?.features?.length) {
+    if (isChileContext && regionesGeo?.features?.length) {
       map.addSource('reg-src', { type: 'geojson', data: regionesGeo });
       map.addLayer({
         id: 'reg-outline',
@@ -329,7 +340,7 @@ export const InteractiveMap: React.FC<Props> = ({
       });
     }
 
-    // 1. Capas base ráster regionales (Cobertura 2024, Agro/Urbano, Plantaciones) — por debajo de EOO y Fuego
+    // 1. Capas base ráster regionales (Cobertura 2024, Agro/Urbano, Plantaciones), por debajo de EOO y Fuego
     removeIfExists(['mb-lulc-layer'], 'mb-lulc-src');
     removeIfExists(['mb-agro-layer'], 'mb-agro-src');
     removeIfExists(['mb-pf-layer'], 'mb-pf-src');
@@ -349,7 +360,7 @@ export const InteractiveMap: React.FC<Props> = ({
     if (rp && imgCoords) {
       map.addSource('mb-lulc-src', {
         type: 'image',
-        url: rgbaToDataUrl(rp.lulc_rgba, rp.width, rp.height),
+        url: rgba4326ToMercatorDataUrl(rp.lulc_rgba, rp.width, rp.height, rp.bounds[1], rp.bounds[3]),
         coordinates: imgCoords,
       });
       map.addLayer({
@@ -363,7 +374,7 @@ export const InteractiveMap: React.FC<Props> = ({
       if (rp.agro_urb_rgba) {
         map.addSource('mb-agro-src', {
           type: 'image',
-          url: rgbaToDataUrl(rp.agro_urb_rgba, rp.width, rp.height),
+          url: rgba4326ToMercatorDataUrl(rp.agro_urb_rgba, rp.width, rp.height, rp.bounds[1], rp.bounds[3]),
           coordinates: imgCoords,
         });
         map.addLayer({
@@ -378,7 +389,7 @@ export const InteractiveMap: React.FC<Props> = ({
       if (rp.plantaciones_rgba) {
         map.addSource('mb-pf-src', {
           type: 'image',
-          url: rgbaToDataUrl(rp.plantaciones_rgba, rp.width, rp.height),
+          url: rgba4326ToMercatorDataUrl(rp.plantaciones_rgba, rp.width, rp.height, rp.bounds[1], rp.bounds[3]),
           coordinates: imgCoords,
         });
         map.addLayer({
@@ -469,12 +480,39 @@ export const InteractiveMap: React.FC<Props> = ({
       });
     }
 
+    // 3b. Superficie exploratoria IDW de ancestría genética (reproyectada a Web Mercator)
+    removeIfExists(['idw-ancestry-layer'], 'idw-ancestry-src');
+    if (idwSurface && idwEnabled) {
+      map.addSource('idw-ancestry-src', {
+        type: 'image',
+        url: rgba4326ToMercatorDataUrl(
+          idwSurface.rgba,
+          idwSurface.width,
+          idwSurface.height,
+          idwSurface.bounds[1],
+          idwSurface.bounds[3]
+        ),
+        coordinates: [
+          [idwSurface.bounds[0], idwSurface.bounds[3]],
+          [idwSurface.bounds[2], idwSurface.bounds[3]],
+          [idwSurface.bounds[2], idwSurface.bounds[1]],
+          [idwSurface.bounds[0], idwSurface.bounds[1]],
+        ],
+      });
+      map.addLayer({
+        id: 'idw-ancestry-layer',
+        type: 'raster',
+        source: 'idw-ancestry-src',
+        paint: { 'raster-opacity': 0.88, 'raster-resampling': 'linear' },
+      });
+    }
+
     // 4. Capas prioritarias de AMENAZAS ENCIMA del EOO: Pérdida BN (1999–2024) + Fuego Col. 1 (2013–2025)
     if (rp && imgCoords) {
       if (rp.loss_rgba) {
         map.addSource('mb-loss-src', {
           type: 'image',
-          url: rgbaToDataUrl(rp.loss_rgba, rp.width, rp.height),
+          url: rgba4326ToMercatorDataUrl(rp.loss_rgba, rp.width, rp.height, rp.bounds[1], rp.bounds[3]),
           coordinates: imgCoords,
         });
         map.addLayer({
@@ -489,7 +527,7 @@ export const InteractiveMap: React.FC<Props> = ({
       if (rp.fuego_rgba) {
         map.addSource('mb-fuego-src', {
           type: 'image',
-          url: rgbaToDataUrl(rp.fuego_rgba, rp.width, rp.height),
+          url: rgba4326ToMercatorDataUrl(rp.fuego_rgba, rp.width, rp.height, rp.bounds[1], rp.bounds[3]),
           coordinates: imgCoords,
         });
         map.addLayer({
@@ -532,9 +570,9 @@ export const InteractiveMap: React.FC<Props> = ({
       });
     }
 
-    // 5. Buffers 7,5 km MapBiomas
+    // 5. Buffers paisaje (ocultar cuando modo === 'SIN_DATOS')
     removeIfExists(['mb-buf-fill', 'mb-buf-line'], 'mb-buf-src');
-    if (mapbiomas && mapbiomas.localidades.length > 0) {
+    if (mapbiomas && mapbiomas.modo !== 'SIN_DATOS' && mapbiomas.localidades.length > 0) {
       map.addSource('mb-buf-src', {
         type: 'geojson',
         data: {
@@ -662,20 +700,34 @@ export const InteractiveMap: React.FC<Props> = ({
       });
     }
 
-    // Ajustar encuadre al cambiar de especie (dejando padding para los paneles flotantes)
-    const sig = localities.map((l) => l.codigo).join(',') + '|' + (eooAoo?.eoo_terrestrial_km2 ?? '');
-    if (localities.length > 0 && lastFittedSpeciesSig.current !== sig) {
+    // Ajustar encuadre al cambiar de especie (incluye caso 1 localidad o solo ocurrencias GBIF)
+    const sig =
+      localities.map((l) => `${l.codigo}:${l.lat.toFixed(2)},${l.lon.toFixed(2)}`).join(',') +
+      '|' +
+      occurrences.length +
+      '|' +
+      (eooAoo?.eoo_iucn_km2 ?? '');
+    if ((localities.length > 0 || occurrences.length > 0) && lastFittedSpeciesSig.current !== sig) {
       lastFittedSpeciesSig.current = sig;
       const bounds = new maplibregl.LngLatBounds();
       localities.forEach((l) => bounds.extend([l.lon, l.lat]));
+      if (localities.length === 0) {
+        occurrences.forEach((o) => bounds.extend([o.lon, o.lat]));
+      }
       if (eooAoo) {
         eooAoo.eoo_terrestrial_polys.forEach((p) => p[0]?.forEach((pt) => bounds.extend([pt[0], pt[1]])));
       }
-      map.fitBounds(bounds, {
-        padding: { top: 80, bottom: 90, left: 390, right: rightPanelOpen ? 360 : 80 },
-        duration: 600,
-        maxZoom: 9.2,
-      });
+      const sw = bounds.getSouthWest();
+      const ne = bounds.getNorthEast();
+      if (Math.abs(ne.lng - sw.lng) < 1e-4 && Math.abs(ne.lat - sw.lat) < 1e-4) {
+        map.easeTo({ center: [sw.lng, sw.lat], zoom: 8.2, duration: 550 });
+      } else {
+        map.fitBounds(bounds, {
+          padding: { top: 80, bottom: 90, left: 390, right: rightPanelOpen ? 360 : 80 },
+          duration: 600,
+          maxZoom: 9.2,
+        });
+      }
     }
   }, [
     mapReady,
@@ -684,8 +736,11 @@ export const InteractiveMap: React.FC<Props> = ({
     eooAoo,
     biodiversity,
     consensus,
+    idwSurface,
+    idwEnabled,
     mapbiomas,
     regionesGeo,
+    isChileContext,
     bufferRadiusM,
     layers,
     basemap,
@@ -715,17 +770,24 @@ export const InteractiveMap: React.FC<Props> = ({
 
   const handleFitExtent = () => {
     const map = mapRef.current;
-    if (!map || localities.length === 0) return;
+    if (!map || (localities.length === 0 && occurrences.length === 0)) return;
     const bounds = new maplibregl.LngLatBounds();
     localities.forEach((l) => bounds.extend([l.lon, l.lat]));
+    if (localities.length === 0) occurrences.forEach((o) => bounds.extend([o.lon, o.lat]));
     if (eooAoo) {
       eooAoo.eoo_terrestrial_polys.forEach((p) => p[0]?.forEach((pt) => bounds.extend([pt[0], pt[1]])));
     }
-    map.fitBounds(bounds, {
-      padding: { top: 80, bottom: 90, left: 390, right: rightPanelOpen ? 360 : 80 },
-      duration: 550,
-      maxZoom: 9.2,
-    });
+    const sw = bounds.getSouthWest();
+    const ne = bounds.getNorthEast();
+    if (Math.abs(ne.lng - sw.lng) < 1e-4 && Math.abs(ne.lat - sw.lat) < 1e-4) {
+      map.easeTo({ center: [sw.lng, sw.lat], zoom: 8.2, duration: 500 });
+    } else {
+      map.fitBounds(bounds, {
+        padding: { top: 80, bottom: 90, left: 390, right: rightPanelOpen ? 360 : 80 },
+        duration: 550,
+        maxZoom: 9.2,
+      });
+    }
   };
 
   const selectedLoc = useMemo(
@@ -769,21 +831,21 @@ export const InteractiveMap: React.FC<Props> = ({
           <button
             onClick={() => mapRef.current?.zoomIn({ duration: 250 })}
             className="w-7 h-7 rounded-full flex items-center justify-center text-[#14221E] dark:text-[#F3F6F5] hover:bg-black/5 dark:hover:bg-white/10"
-            title="Acercar"
+            title={t.zoomIn}
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => mapRef.current?.zoomOut({ duration: 250 })}
             className="w-7 h-7 rounded-full flex items-center justify-center text-[#14221E] dark:text-[#F3F6F5] hover:bg-black/5 dark:hover:bg-white/10"
-            title="Alejar"
+            title={t.zoomOut}
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={handleFitExtent}
             className="w-7 h-7 rounded-full flex items-center justify-center text-[#14221E] dark:text-[#F3F6F5] hover:bg-black/5 dark:hover:bg-white/10"
-            title="Centrar extensión de la especie"
+            title={t.fitExtent}
           >
             <Crosshair className="w-3.5 h-3.5" />
           </button>
@@ -795,7 +857,7 @@ export const InteractiveMap: React.FC<Props> = ({
                 ? 'bg-[#EA580C] text-white'
                 : 'text-[#14221E] dark:text-[#F3F6F5] hover:bg-black/5 dark:hover:bg-white/10'
             }`}
-            title="Capas y mapa base"
+            title={t.layersAndBasemap}
           >
             <Layers className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{activeLayerCount}</span>
@@ -806,9 +868,16 @@ export const InteractiveMap: React.FC<Props> = ({
         {showLayerMenu && (
           <div className="mt-2 w-72 max-h-[75vh] overflow-y-auto rounded-2xl p-3.5 glass-panel border border-[#D5DDD9] dark:border-white/[0.10] text-xs space-y-3">
             <div>
-              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98] mb-1.5">Mapa base</div>
+              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98] mb-1.5">{t.basemapLabel}</div>
               <div className="grid grid-cols-2 gap-1">
-                {(Object.keys(BASEMAPS) as BasemapMode[]).map((k) => (
+                {(
+                  [
+                    ['darkRelief', t.basemapDark],
+                    ['topo', t.basemapTopo],
+                    ['light', t.basemapLight],
+                    ['satellite', t.basemapSat],
+                  ] as [BasemapMode, string][]
+                ).map(([k, lbl]) => (
                   <button
                     key={k}
                     onClick={() => setBasemap(k)}
@@ -818,16 +887,16 @@ export const InteractiveMap: React.FC<Props> = ({
                         : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#14221E] dark:text-[#D5DFDC] hover:bg-black/10 dark:hover:bg-white/12'
                     }`}
                   >
-                    {BASEMAPS[k].short}
+                    {lbl}
                   </button>
                 ))}
               </div>
             </div>
 
-            {onRegionalScopeChange && (
+            {isChileContext && onRegionalScopeChange && (
               <div className="pt-2 border-t border-black/10 dark:border-white/10">
                 <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98] mb-1.5">
-                  Cobertura regional de amenazas
+                  {t.regionalScopeLabel}
                 </div>
                 <div className="grid grid-cols-2 gap-1">
                   <button
@@ -838,7 +907,7 @@ export const InteractiveMap: React.FC<Props> = ({
                         : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#14221E] dark:text-[#D5DFDC]'
                     }`}
                   >
-                    Regiones especie
+                    {t.scopeSpeciesRegions}
                   </button>
                   <button
                     onClick={() => onRegionalScopeChange('all_centro_sur')}
@@ -848,7 +917,7 @@ export const InteractiveMap: React.FC<Props> = ({
                         : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#14221E] dark:text-[#D5DFDC]'
                     }`}
                   >
-                    Centro-Sur (6 reg.)
+                    {t.scopeCentroSur}
                   </button>
                 </div>
                 {mapbiomas?.raster_preview?.regiones_cubiertas && (
@@ -860,13 +929,13 @@ export const InteractiveMap: React.FC<Props> = ({
             )}
 
             <div className="space-y-1.5 pt-2 border-t border-black/10 dark:border-white/10">
-              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98]">Amenazas MapBiomas (regional)</div>
+              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98]">{t.threatsLayersTitle}</div>
               {[
-                { k: 'fuego' as const, label: 'Incendios 2013–2025 (Fuego Col. 1)', color: '#FF521C', disabled: !mapbiomas?.raster_preview?.fuego_rgba },
-                { k: 'lossBn' as const, label: 'Pérdida Bosque Nativo (1999–2024)', color: '#F59E0B', disabled: !mapbiomas?.raster_preview?.loss_rgba },
-                { k: 'plantaciones' as const, label: 'Plantaciones Forestales (2024)', color: '#A855F7', disabled: !mapbiomas?.raster_preview?.plantaciones_rgba },
-                { k: 'agroUrb' as const, label: 'Presión Agro / Urbana (2024)', color: '#E2A0BE', disabled: !mapbiomas?.raster_preview?.agro_urb_rgba },
-                { k: 'rasterLulc' as const, label: 'Cobertura completa 2024', color: '#2E8555', disabled: !mapbiomas?.raster_preview },
+                { k: 'fuego' as const, label: t.layerFire, color: '#FF521C', disabled: !mapbiomas?.raster_preview?.fuego_rgba || !mapbiomas?.raster_preview?.tiene_fuego },
+                { k: 'lossBn' as const, label: t.layerLossBn, color: '#F59E0B', disabled: !mapbiomas?.raster_preview?.loss_rgba || !mapbiomas?.raster_preview?.tiene_loss },
+                { k: 'plantaciones' as const, label: t.layerPlantations, color: '#A855F7', disabled: !mapbiomas?.raster_preview?.plantaciones_rgba },
+                { k: 'agroUrb' as const, label: t.layerAgroUrb, color: '#E2A0BE', disabled: !mapbiomas?.raster_preview?.agro_urb_rgba },
+                { k: 'rasterLulc' as const, label: t.layerFullLulc, color: '#2E8555', disabled: !mapbiomas?.raster_preview },
               ].map((item) => (
                 <label
                   key={item.k}
@@ -886,14 +955,14 @@ export const InteractiveMap: React.FC<Props> = ({
             </div>
 
             <div className="space-y-1.5 pt-2 border-t border-black/10 dark:border-white/10">
-              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98]">Capas UICN / Biodiversidad</div>
+              <div className="text-[11px] font-medium text-[#546660] dark:text-[#8F9C98]">{t.iucnLayersTitle}</div>
               {[
-                { k: 'eoo' as const, label: 'Contorno EOO oficial (B1)' },
-                { k: 'aoo' as const, label: 'Celdas AOO 2×2 km (B2)' },
-                { k: 'buffersMb' as const, label: `Buffers ${bufferRadiusM / 1000} km (tasa r)` },
-                { k: 'occurrences' as const, label: 'Ocurrencias GBIF + CSV' },
-                { k: 'biodiversity' as const, label: 'Hexágonos flora (Shannon)' },
-                { k: 'pies' as const, label: consensus ? `Ancestría (K=${consensus.k})` : 'Localidades muestreo' },
+                { k: 'eoo' as const, label: t.layerEoo },
+                { k: 'aoo' as const, label: t.layerAoo },
+                { k: 'buffersMb' as const, label: `${t.layerBuffers} (${(bufferRadiusM / 1000).toFixed(1)} km)` },
+                { k: 'occurrences' as const, label: t.layerOccurrences },
+                { k: 'biodiversity' as const, label: t.layerBiodiversity },
+                { k: 'pies' as const, label: consensus ? `${t.layerAncestry} (K=${consensus.k})` : t.layerLocalities },
               ].map((item) => (
                 <label key={item.k} className="flex items-center gap-2 cursor-pointer py-0.5">
                   <input
@@ -905,12 +974,23 @@ export const InteractiveMap: React.FC<Props> = ({
                   <span className="text-[#14221E] dark:text-[#E2EAE7]">{item.label}</span>
                 </label>
               ))}
+              {consensus && onToggleIdw && (
+                <label className="flex items-center gap-2 cursor-pointer py-0.5">
+                  <input
+                    type="checkbox"
+                    checked={idwEnabled}
+                    onChange={onToggleIdw}
+                    className="rounded border-slate-400 accent-[#7570B3]"
+                  />
+                  <span className="text-[#14221E] dark:text-[#E2EAE7]">{t.layerIdwAncestry}</span>
+                </label>
+              )}
             </div>
           </div>
         )}
       </div>
 
-      {/* Tarjeta flotante contextual sobre el mapa para la localidad en foco (inspiración Captura 1 y 2) */}
+      {/* Tarjeta flotante contextual sobre el mapa para la localidad en foco */}
       {showMiniCard && selectedLoc && (
         <div
           className={`hidden xl:block absolute bottom-5 z-10 w-[238px] rounded-2xl p-3.5 glass-panel border border-[#D5DDD9] dark:border-white/[0.12] transition-all ${
@@ -924,7 +1004,6 @@ export const InteractiveMap: React.FC<Props> = ({
                 <button
                   onClick={onOpenLocalityDetail}
                   className="w-5 h-5 rounded-md flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#14221E] dark:text-[#F3F6F5] hover:bg-black/10 dark:hover:bg-white/15"
-                  title="Abrir ficha detallada"
                 >
                   <ArrowUpRight className="w-3 h-3" />
                 </button>
@@ -932,7 +1011,6 @@ export const InteractiveMap: React.FC<Props> = ({
               <button
                 onClick={() => setShowMiniCard(false)}
                 className="w-5 h-5 rounded-md flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] text-[#14221E] dark:text-[#F3F6F5] hover:bg-black/10 dark:hover:bg-white/15"
-                title="Cerrar vista rápida"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -945,10 +1023,10 @@ export const InteractiveMap: React.FC<Props> = ({
                 {selectedLoc.referencia}
               </div>
               <div className="text-[11px] text-[#546660] dark:text-[#8F9C98] mt-0.5 truncate">
-                {selectedThreat?.comuna ?? 'Chile'}
+                {selectedThreat?.comuna || (isChileContext ? 'Chile' : 'Global')}
               </div>
             </div>
-            {selectedThreat && (
+            {selectedThreat && mapbiomas?.modo !== 'SIN_DATOS' && (
               <div className="text-[#14221E] dark:text-[#F3F6F5]">
                 <LocalityMiniGlyph
                   bn={selectedThreat.pct_bn_fin}
@@ -962,25 +1040,25 @@ export const InteractiveMap: React.FC<Props> = ({
           <div className="mt-3 pt-2.5 border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-2">
             <span
               className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                selectedThreat && selectedThreat.pct_bn_fin < 30
+                selectedThreat && mapbiomas?.modo !== 'SIN_DATOS' && selectedThreat.pct_bn_fin < 30
                   ? 'bg-[#EA580C]/15 text-[#EA580C] dark:text-[#FB923C]'
                   : 'bg-[#1E6B47]/15 text-[#1E6B47] dark:text-[#6EE7B7]'
               }`}
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  selectedThreat && selectedThreat.pct_bn_fin < 30 ? 'bg-[#F97316]' : 'bg-[#34D399]'
+                  selectedThreat && mapbiomas?.modo !== 'SIN_DATOS' && selectedThreat.pct_bn_fin < 30 ? 'bg-[#F97316]' : 'bg-[#34D399]'
                 }`}
               />
-              {selectedThreat
+              {selectedThreat && mapbiomas?.modo !== 'SIN_DATOS'
                 ? selectedThreat.pct_bn_fin < 30
-                  ? 'Bajo 30% BN'
-                  : `BN ${selectedThreat.pct_bn_fin.toFixed(0)}%`
-                : 'Sitio activo'}
+                  ? t.below30Short
+                  : `${selectedThreat.pct_bn_fin.toFixed(0)}%`
+                : t.activeSite}
             </span>
             <div className="text-right font-mono text-[9.5px] leading-tight text-[#546660] dark:text-[#8F9C98]">
-              <div>{Math.abs(selectedLoc.lat).toFixed(4)}° S</div>
-              <div>{Math.abs(selectedLoc.lon).toFixed(4)}° W</div>
+              <div>{Math.abs(selectedLoc.lat).toFixed(4)}° {selectedLoc.lat < 0 ? 'S' : 'N'}</div>
+              <div>{Math.abs(selectedLoc.lon).toFixed(4)}° {selectedLoc.lon < 0 ? (locale === 'es' ? 'O' : 'W') : 'E'}</div>
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import type { SpeciesKey } from '../types/models';
+import type { ActiveSpeciesProfile, EvaluationScale, PresetSpeciesKey, SpeciesKey } from '../types/models';
 
 export interface SubpopEnvelope {
   nombre: string;
@@ -131,6 +131,35 @@ export function matchEnvelope(species: SpeciesKey, lat: number, lon: number): st
     }
   }
   return null;
+}
+
+export function presetToProfile(key: PresetSpeciesKey, scale: EvaluationScale): ActiveSpeciesProfile {
+  const meta = SPECIES_CATALOG[key];
+  return {
+    id: key,
+    isPreset: true,
+    presetKey: key,
+    commonName: meta.nombreComun,
+    scientificName: meta.nombreCientifico,
+    family: meta.familia,
+    statusLabel: meta.estadoRce,
+    countries: scale === 'RCE_CHILE' ? ['CL'] : ['CL', 'AR'],
+    aooLitGridM: meta.aooLitGridM,
+    defaultLegendProfileId: 'mapbiomas_chile_col2',
+    referenceNote: meta.referenciaLit,
+    useEnvelopes: true,
+  };
+}
+
+export function slugifySpecies(name: string): string {
+  return (
+    name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'species'
+  );
 }
 
 export function puyravaudColor(r: number | null): string {

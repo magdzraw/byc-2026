@@ -3,7 +3,11 @@ use byc_core::bayesian::{
     run_fast_em, GenotypeInput, McmcConfig, McmcRunResult,
 };
 use byc_core::mapbiomas::{analyze_circular_buffer_raster, puyravaud_rate};
-use byc_core::spatial::{compute_eoo_aoo, PointCoord};
+use byc_core::spatial::{
+    compute_biodiversity_hexagons, compute_eoo_aoo, wgs84_to_utm, FloraOccurrence, PointCoord,
+};
+use rand::{Rng, SeedableRng};
+use rand_xoshiro::Xoshiro256StarStar;
 use std::path::Path;
 use std::time::Instant;
 
@@ -107,6 +111,228 @@ fn test_eoo_aoo_and_puyravaud() {
 
     let r = puyravaud_rate(21964.0, 9252.0, 25.0).unwrap();
     assert!((r - (-3.458)).abs() < 0.01, "r={r}");
+
+    // Regla UICN v16: cuando EOO bruto < AOO (2 puntos colineales -> área convexa = 0), fijar EOO = AOO
+    let tiny = vec![
+        PointCoord { lon: -72.50, lat: -35.80 },
+        PointCoord { lon: -72.505, lat: -35.802 },
+    ];
+    let res_tiny = compute_eoo_aoo(&tiny, None, 5, None);
+    assert!(res_tiny.eoo_adjusted_to_aoo, "Debe activar ajuste EOO=AOO según UICN v16");
+    assert_eq!(res_tiny.eoo_iucn_km2, res_tiny.aoo_2km_km2);
+    assert_eq!(res_tiny.n_locations_est, 1);
+    assert!(res_tiny.criterion_b_preliminary.starts_with("CR preliminar"));
+
+    // Proyección UTM global Norte (Europa, zona 32N) y Sur (Chile, zona 18S)
+    let (e_n, n_n) = wgs84_to_utm(9.0, 48.0, 32, false);
+    assert!((e_n - 500_000.0).abs() < 50.0 && n_n > 5_300_000.0 && n_n < 5_400_000.0);
+    let (e_s, n_s) = wgs84_to_utm(-75.0, -37.0, 18, true);
+    assert!((e_s - 500_000.0).abs() < 50.0 && n_s > 5_800_000.0 && n_s < 6_000_000.0);
+}
+
+#[test]
+fn test_biodiversity_hill_numbers_and_event_dedup() {
+    let focal = vec![PointCoord { lon: -72.0, lat: -37.0 }];
+    let flora = vec![
+        FloraOccurrence { lon: -72.0, lat: -37.0, species: "SpA".into(), event_date: Some("2024-01-10".into()) },
+        // Mismo día y misma especie -> debe deduplicarse
+        FloraOccurrence { lon: -72.001, lat: -37.001, species: "SpA".into(), event_date: Some("2024-01-10".into()) },
+        FloraOccurrence { lon: -72.0, lat: -37.0, species: "SpB".into(), event_date: Some("2024-01-10".into()) },
+        FloraOccurrence { lon: -72.0, lat: -37.0, species: "SpC".into(), event_date: Some("2024-01-11".into()) },
+        FloraOccurrence { lon: -72.0, lat: -37.0, species: "SpD".into(), event_date: Some("2024-01-12".into()) },
+    ];
+    let bio = compute_biodiversity_hexagons(&focal, &flora, 2500.0, 3000.0, 4);
+    assert_eq!(bio.dedup_records_removed, 1);
+    assert_eq!(bio.total_records, 4);
+    assert_eq!(bio.total_species, 4);
+    // 4 especies equiprobables -> Hill q1 = 4.0, Hill q2 = 4.0
+    assert!((bio.mean_hill_q1 - 4.0).abs() < 0.05, "q1={}", bio.mean_hill_q1);
+    assert!((bio.mean_hill_q2 - 4.0).abs() < 0.05, "q2={}", bio.mean_hill_q2);
+}
+
+#[test]
+fn test_snp_zero_one_weir_cockerham_and_rarefaction() {
+    // 2 poblaciones con tamaños distintos (N1=20, N2=10) y SNPs codificados 0/1 (¡0 NO es faltante!)
+    let n_loci = 20;
+    let mut sample_ids = Vec::new();
+    let mut pop_indices = Vec::new();
+    let mut alleles = Vec::new();
+    let mut rng = Xoshiro256StarStar::seed_from_u64(12345);
+
+    // Pop 0 (N=20): alelo 0 con p=0.92; Pop 1 (N=10): alelo 0 con p=0.08
+    for i in 0..30 {
+        let p = if i < 20 { 0 } else { 1 };
+        let freq0 = if p == 0 { 0.92 } else { 0.08 };
+        sample_ids.push(format!("S{i}"));
+        pop_indices.push(p);
+        for _ in 0..n_loci {
+            for _ in 0..2 {
+                alleles.push(if rng.gen::<f64>() < freq0 { 0 } else { 1 });
+            }
+        }
+    }
+
+    let ds = GenotypeInput {
+        marker_type: "SNP".into(),
+        locus_names: (0..n_loci).map(|l| format!("snp_{l}")).collect(),
+        sample_ids,
+        pop_names: vec!["P1".into(), "P2".into()],
+        pop_indices,
+        alleles,
+        ploidy: 2,
+    };
+
+    let div = compute_genetic_diversity(&ds);
+    assert_eq!(div.missing_pct, 0.0, "Los alelos SNP 0 no deben tratarse como faltantes");
+    assert_eq!(div.rarefaction_g_min, 10);
+    assert!(div.populations[1].ar <= div.populations[1].na + 1e-3);
+    assert!(div.populations[0].ar <= div.populations[0].na + 1e-3);
+    assert!(div.global_fst_wc > 0.65, "Fst WC esperado alto en SNPs diferenciados: {}", div.global_fst_wc);
+    assert!((div.pairwise_fst_wc[0][1] - div.global_fst_wc).abs() < 0.01);
+}
+
+#[test]
+fn test_synthetic_k1_panmixia_and_k3_structure_puechmaille_rhat_locprior() {
+    let mut rng = Xoshiro256StarStar::seed_from_u64(98765);
+    let n_loci = 24;
+
+    // 1. Escenario panmíctico (K_true = 1): 3 sitios con exactamente las mismas frecuencias alélicas
+    let mut sids_k1 = Vec::new();
+    let mut pidx_k1 = Vec::new();
+    let mut all_k1 = Vec::new();
+    for p in 0..3 {
+        for i in 0..15 {
+            sids_k1.push(format!("P{p}_{i}"));
+            pidx_k1.push(p);
+            for l in 0..n_loci {
+                let f0 = 0.25 + ((l % 5) as f64) * 0.12;
+                for _ in 0..2 {
+                    all_k1.push(if rng.gen::<f64>() < f0 { 0 } else { 1 });
+                }
+            }
+        }
+    }
+    let ds_k1 = GenotypeInput {
+        marker_type: "SNP".into(),
+        locus_names: (0..n_loci).map(|l| format!("L{l}")).collect(),
+        sample_ids: sids_k1,
+        pop_names: vec!["A".into(), "B".into(), "C".into()],
+        pop_indices: pidx_k1,
+        alleles: all_k1,
+        ploidy: 2,
+    };
+    let div_k1 = compute_genetic_diversity(&ds_k1);
+    assert!(div_k1.global_fst_wc < 0.05, "Panmixia debe tener Fst WC cercano a 0: {}", div_k1.global_fst_wc);
+
+    let mut runs_k1 = Vec::new();
+    for k in 1..=3 {
+        for rep in 1..=2 {
+            runs_k1.push(run_bayesian_mcmc(&ds_k1, &McmcConfig {
+                k, burnin: 400, mcmc_reps: 600, thin: 5,
+                correlated_freqs: true, locprior: false,
+                alpha_init: 1.0, lambda: 1.0,
+                seed: 100 + (k * 31 + rep * 7) as u64, replicate_id: rep,
+            }));
+        }
+    }
+    let cons_k1 = compute_evanno_and_consensus(&runs_k1, &ds_k1.pop_names, &ds_k1.pop_indices, &[], 0);
+    println!("Sintético K=1: diag='{}' | puech={:?}", cons_k1.k1_diagnostic, cons_k1.puechmaille);
+    assert_eq!(cons_k1.suggested_k_puechmaille, 1, "Puechmaille debe identificar K=1 bajo panmixia");
+    assert_eq!(cons_k1.suggested_k, 1, "Debe sugerir K=1 cuando Pritchard y Puechmaille coinciden en panmixia");
+
+    // 2. Escenario estructurado desbalanceado (K_true = 3; N = 24, 14, 10) con SNPs 0/1 + LOCPRIOR
+    let mut sids_k3 = Vec::new();
+    let mut pidx_k3 = Vec::new();
+    let mut all_k3 = Vec::new();
+    let pop_sizes = [24usize, 14, 10];
+    let pop_freqs_l = [
+        (0..n_loci).map(|l| if l % 3 == 0 { 0.92 } else { 0.12 }).collect::<Vec<f64>>(),
+        (0..n_loci).map(|l| if l % 3 == 1 { 0.92 } else { 0.12 }).collect::<Vec<f64>>(),
+        (0..n_loci).map(|l| if l % 3 == 2 { 0.92 } else { 0.12 }).collect::<Vec<f64>>(),
+    ];
+    for (p, &np) in pop_sizes.iter().enumerate() {
+        for i in 0..np {
+            sids_k3.push(format!("G{p}_{i}"));
+            pidx_k3.push(p);
+            for l in 0..n_loci {
+                let f0 = pop_freqs_l[p][l];
+                for _ in 0..2 {
+                    all_k3.push(if rng.gen::<f64>() < f0 { 0 } else { 1 });
+                }
+            }
+        }
+    }
+    let ds_k3 = GenotypeInput {
+        marker_type: "SNP".into(),
+        locus_names: (0..n_loci).map(|l| format!("L{l}")).collect(),
+        sample_ids: sids_k3,
+        pop_names: vec!["North".into(), "Center".into(), "South".into()],
+        pop_indices: pidx_k3,
+        alleles: all_k3,
+        ploidy: 2,
+    };
+
+    let mut runs_k3 = Vec::new();
+    for k in 1..=4 {
+        for rep in 1..=2 {
+            runs_k3.push(run_bayesian_mcmc(&ds_k3, &McmcConfig {
+                k, burnin: 600, mcmc_reps: 800, thin: 5,
+                correlated_freqs: true, locprior: true,
+                alpha_init: 1.0, lambda: 1.0,
+                seed: 500 + (k * 97 + rep * 13) as u64, replicate_id: rep,
+            }));
+        }
+    }
+    let cons_k3 = compute_evanno_and_consensus(&runs_k3, &ds_k3.pop_names, &ds_k3.pop_indices, &[45.0, 40.0, 35.0], 3);
+    assert_eq!(cons_k3.suggested_k_puechmaille, 3, "Puechmaille MedMedK debe recuperar K=3");
+    assert!(cons_k3.rhat_active_k.unwrap_or(9.9) < 1.25, "R-hat={:?}", cons_k3.rhat_active_k);
+    assert!(cons_k3.mean_ess_active_k.unwrap_or(0.0) > 10.0, "ESS={:?}", cons_k3.mean_ess_active_k);
+    // Cada población debe ser asignada > 0.85 a su clúster dominante
+    for p in &cons_k3.populations {
+        assert!(p.q_max > 0.85, "Pop {} con Q_max bajo: {}", p.pop_name, p.q_max);
+    }
+}
+
+#[test]
+fn test_multimodality_detection_separates_modes() {
+    // 4 réplicas sintéticas en K=3: 3 pertenecen al Modo A (puro) y 1 a un Modo B incompatible
+    let pop_names = vec!["P1".into(), "P2".into(), "P3".into()];
+    let pop_indices = vec![0, 0, 1, 1, 2, 2];
+    let q_mode_a = vec![
+        0.95, 0.03, 0.02, 0.94, 0.04, 0.02,
+        0.02, 0.95, 0.03, 0.03, 0.94, 0.03,
+        0.02, 0.03, 0.95, 0.02, 0.04, 0.94,
+    ];
+    // Permutación válida del mismo Modo A (columnas 2,0,1) -> debe quedar en Modo A
+    let q_mode_a_perm = vec![
+        0.02, 0.95, 0.03, 0.02, 0.94, 0.04,
+        0.03, 0.02, 0.95, 0.03, 0.03, 0.94,
+        0.95, 0.02, 0.03, 0.94, 0.02, 0.04,
+    ];
+    // Modo B genuinamente distinto (P1 y P2 fusionadas en el mismo clúster)
+    let q_mode_b = vec![
+        0.90, 0.05, 0.05, 0.90, 0.05, 0.05,
+        0.90, 0.05, 0.05, 0.90, 0.05, 0.05,
+        0.05, 0.50, 0.45, 0.05, 0.45, 0.50,
+    ];
+    let mk_run = |rep: usize, lnpd: f64, q_ind: Vec<f64>| McmcRunResult {
+        k: 3, replicate_id: rep, est_ln_prob_data: lnpd, mean_ln_like: lnpd, var_ln_like: 1.0,
+        alpha_mean: 0.2, f_means: vec![0.1; 3], locprior_r_mean: None, ess_ln_like: 100.0,
+        post_ln_l_samples: vec![lnpd; 20], q_ind, q_pop: vec![0.0; 9], trace: vec![],
+    };
+    let runs = vec![
+        mk_run(1, -100.0, q_mode_a.clone()),
+        mk_run(2, -101.0, q_mode_a_perm),
+        mk_run(3, -102.0, q_mode_a),
+        mk_run(4, -99.0, q_mode_b), // incluso con mayor lnP(D), es modo minoritario (1/4)
+    ];
+    let cons = compute_evanno_and_consensus(&runs, &pop_names, &pop_indices, &[], 3);
+    assert_eq!(cons.n_modes, 2, "Debe detectar 2 modos distintos");
+    assert_eq!(cons.major_mode_reps, 3, "Modo mayor debe agrupar las 3 réplicas equivalentes");
+    assert_eq!(cons.n_reps_used, 3, "El consenso NO debe mezclar la réplica del modo menor");
+    for p in &cons.populations {
+        assert!(p.q_max > 0.90, "Consenso del Modo Mayor no contaminado por Modo B: {}", p.q_max);
+    }
 }
 
 #[test]
@@ -174,6 +400,7 @@ fn test_alerce_bayesian_mcmc_vs_structure_official() {
             mcmc_reps: 3000,
             thin: 10,
             correlated_freqs: true,
+            locprior: false,
             alpha_init: 1.0,
             lambda: 1.0,
             seed: 1000 + rep as u64 * 7919,
@@ -222,7 +449,7 @@ fn test_alerce_bayesian_mcmc_vs_structure_official() {
         for rep in 1..=3 {
             runs_l.push(run_bayesian_mcmc(&ds_l, &McmcConfig {
                 k: 5, burnin: 2000, mcmc_reps: 3000, thin: 10,
-                correlated_freqs: true, alpha_init: 1.0, lambda: 1.0,
+                correlated_freqs: true, locprior: false, alpha_init: 1.0, lambda: 1.0,
                 seed: 5000 + rep as u64 * 4999, replicate_id: rep,
             }));
         }

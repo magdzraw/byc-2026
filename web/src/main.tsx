@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { I18nProvider } from './lib/i18n';
 import './index.css';
 
 class RootErrorBoundary extends React.Component<
@@ -34,7 +35,9 @@ class RootErrorBoundary extends React.Component<
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <RootErrorBoundary>
-      <App />
+      <I18nProvider>
+        <App />
+      </I18nProvider>
     </RootErrorBoundary>
   </React.StrictMode>
 );

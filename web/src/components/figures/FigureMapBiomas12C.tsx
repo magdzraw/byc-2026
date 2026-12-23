@@ -1,25 +1,40 @@
 import React, { useMemo, useRef } from 'react';
 import { Download } from 'lucide-react';
-import type { EooAooResult, MapBiomasDiagnostic, SpeciesKey } from '../../types/models';
-import { downloadSvgAsPng300Dpi, downloadSvgElement, geoJsonToSvgPath, rgbaToDataUrl } from '../../lib/exportUtils';
+import type { EooAooResult, MapBiomasDiagnostic } from '../../types/models';
+import {
+  downloadSvgAsPng300Dpi,
+  downloadSvgElement,
+  formatLatTick,
+  formatLonTick,
+  geoJsonToSvgPath,
+  rgbaToDataUrl,
+} from '../../lib/exportUtils';
+import { useI18n } from '../../lib/i18n';
 
 interface Props {
-  species: SpeciesKey;
+  speciesLabel: string;
+  speciesSlug: string;
   diagnostic: MapBiomasDiagnostic;
   eooAoo: EooAooResult | null;
   regionesGeo: any;
   argentinaGeo: any;
+  worldCountriesGeo?: any;
+  isChileContext?: boolean;
   bufferRadiusM?: number;
 }
 
 export const FigureMapBiomas12C: React.FC<Props> = ({
-  species,
+  speciesLabel,
+  speciesSlug,
   diagnostic,
   eooAoo,
   regionesGeo,
   argentinaGeo,
+  worldCountriesGeo,
+  isChileContext = true,
   bufferRadiusM = 7500,
 }) => {
+  const { locale, t } = useI18n();
   const svgRef = useRef<SVGSVGElement>(null);
 
   const W = 1280;
@@ -64,7 +79,7 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
     if (!Number.isFinite(x0)) { x0 = -73.5; x1 = -71.0; y0 = -39.0; y1 = -35.5; }
 
     const midLat = 0.5 * (y0 + y1);
-    const cosLat = Math.cos((midLat * Math.PI) / 180);
+    const cosLat = Math.max(0.15, Math.cos((midLat * Math.PI) / 180));
     const dy = Math.max(0.35, y1 - y0) * 1.26;
     const dxNeed = (dy * (m1W / mH)) / cosLat;
     const dx = Math.max((x1 - x0) * 1.38, dxNeed);
@@ -83,10 +98,11 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
     const p2 = makeProj(m2X);
 
     const clip: [number, number, number, number] = [xmin - 0.3, ymin - 0.3, xmax + 0.3, ymax + 0.3];
-    const reg1 = geoJsonToSvgPath(regionesGeo, p1, clip);
-    const reg2 = geoJsonToSvgPath(regionesGeo, p2, clip);
-    const arg1 = geoJsonToSvgPath(argentinaGeo, p1, clip);
-    const arg2 = geoJsonToSvgPath(argentinaGeo, p2, clip);
+    const baseGeo = isChileContext ? regionesGeo : worldCountriesGeo;
+    const reg1 = geoJsonToSvgPath(baseGeo, p1, clip);
+    const reg2 = geoJsonToSvgPath(baseGeo, p2, clip);
+    const arg1 = isChileContext ? geoJsonToSvgPath(argentinaGeo, p1, clip) : '';
+    const arg2 = isChileContext ? geoJsonToSvgPath(argentinaGeo, p2, clip) : '';
 
     const buildEoo = (proj: (lo: number, la: number) => [number, number]) => {
       if (!eooAoo) return [];
@@ -152,21 +168,29 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
     const lbl1 = placeLabels(true);
     const lbl2 = placeLabels(false);
 
-    // Inserto Chile
-    const insW = 74, insH = 122;
+    // Inserto contextual (Chile para presets nacionales, dinámico continental/global para cualquier especie)
+    const insW = isChileContext ? 74 : 112;
+    const insH = isChileContext ? 122 : 84;
     const insX = insetLeft ? m1X + 12 : m1X + m1W - insW - 12;
     const insY = mY + 12;
+    const insMinLon = isChileContext ? -76.5 : Math.max(-180, cx - Math.max(18, dx * 2.6));
+    const insMaxLon = isChileContext ? -66.0 : Math.min(180, cx + Math.max(18, dx * 2.6));
+    const insMinLat = isChileContext ? -56.5 : Math.max(-60, cy - Math.max(14, dy * 2.6));
+    const insMaxLat = isChileContext ? -17.0 : Math.min(82, cy + Math.max(14, dy * 2.6));
     const pIns = (lon: number, lat: number): [number, number] => [
-      insX + ((lon - -76.5) / (-66.0 - -76.5)) * insW,
-      insY + ((-17.0 - lat) / (-17.0 - -56.5)) * insH,
+      insX + ((lon - insMinLon) / Math.max(1, insMaxLon - insMinLon)) * insW,
+      insY + ((insMaxLat - lat) / Math.max(1, insMaxLat - insMinLat)) * insH,
     ];
-    const insPath = geoJsonToSvgPath(regionesGeo, pIns);
+    const insClip: [number, number, number, number] = [insMinLon - 2, insMinLat - 2, insMaxLon + 2, insMaxLat + 2];
+    const insPath = isChileContext
+      ? geoJsonToSvgPath(regionesGeo, pIns)
+      : geoJsonToSvgPath(worldCountriesGeo, pIns, insClip);
     const [ix0, iy1] = pIns(xmin, ymin);
     const [ix1, iy0] = pIns(xmax, ymax);
 
     // Escala en km
     const kmPerDeg = 111.32 * cosLat;
-    const scaleKm = [10, 20, 40, 50, 100, 150].find((v) => v >= dx * kmPerDeg * 0.18) ?? 50;
+    const scaleKm = [10, 20, 40, 50, 100, 150, 250, 500].find((v) => v >= dx * kmPerDeg * 0.18) ?? 50;
     const scalePx = (scaleKm / kmPerDeg / dx) * m1W;
 
     // Radio de buffer en px
@@ -177,10 +201,21 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
       xmin, xmax, ymin, ymax, dx, dy, p1, p2, reg1, reg2, arg1, arg2,
       eoo1: buildEoo(p1), eoo2: buildEoo(p2),
       lbl1, lbl2, bufRx, bufRy,
-      ins: { x: insX, y: insY, w: insW, h: insH, path: insPath, rx: ix0, ry: iy0, rw: Math.max(4, ix1 - ix0), rh: Math.max(4, iy1 - iy0) },
+      ins: {
+        x: insX,
+        y: insY,
+        w: insW,
+        h: insH,
+        path: insPath,
+        label: isChileContext ? 'Chile' : (locale === 'es' ? 'Contexto' : 'Context'),
+        rx: ix0,
+        ry: iy0,
+        rw: Math.max(5, ix1 - ix0),
+        rh: Math.max(5, iy1 - iy0),
+      },
       scaleKm, scalePx,
     };
-  }, [diagnostic, eooAoo, regionesGeo, argentinaGeo, bufferRadiusM]);
+  }, [diagnostic, eooAoo, regionesGeo, argentinaGeo, worldCountriesGeo, isChileContext, bufferRadiusM, locale]);
 
   const xTicks = [0.18, 0.5, 0.82].map((f) => layout.xmin + f * layout.dx);
   const yTicks = [0.14, 0.38, 0.62, 0.86].map((f) => layout.ymin + f * layout.dy);
@@ -208,21 +243,23 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Mapa Estático 12C. Cobertura {diagnostic.anio_fin}, Contorno EOO y Amenazas Espaciales ({species})
+            {t.fig12CTitle} ({diagnostic.anio_fin}, {speciesLabel})
           </h3>
           <p className="text-xs text-slate-500">
-            Lámina cartográfica de dos paneles (a: cobertura 30 m y % bosque nativo; b: pérdida 1999–2024, incendios 2013–2025 y % quemado).
+            {locale === 'es'
+              ? `Lámina cartográfica de dos paneles (a: cobertura y % hábitat nativo; b: pérdida ${diagnostic.anio_inicio}–${diagnostic.anio_fin} y amenazas espaciales).`
+              : `Two-panel cartographic plate (a: latest land cover & % native habitat; b: habitat loss ${diagnostic.anio_inicio}–${diagnostic.anio_fin} & spatial threats).`}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => downloadSvgElement(svgRef.current, `mapa_estatico_amenazas_${species.toLowerCase()}.svg`)}
+            onClick={() => downloadSvgElement(svgRef.current, `mapa_estatico_amenazas_${speciesSlug}.svg`)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
           >
             <Download className="w-3.5 h-3.5" /> SVG
           </button>
           <button
-            onClick={() => downloadSvgAsPng300Dpi(svgRef.current, `mapa_estatico_amenazas_${species.toLowerCase()}.png`)}
+            onClick={() => downloadSvgAsPng300Dpi(svgRef.current, `mapa_estatico_amenazas_${speciesSlug}.png`)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-[#0f766e] rounded hover:bg-[#115e59]"
           >
             <Download className="w-3.5 h-3.5" /> PNG 300 dpi
@@ -248,7 +285,9 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
           {/* ================= PANEL A ================= */}
           <text x={m1X - 24} y={25} fontSize={15} fontWeight={700} fill="#0f172a">a</text>
           <text x={m1X} y={25} fontSize={12.5} fontWeight={500} fill="#1e293b">
-            Cobertura {diagnostic.anio_fin} y EOO (etiqueta: % bosque nativo)
+            {locale === 'es'
+              ? `Cobertura ${diagnostic.anio_fin} y EOO (etiqueta: % hábitat nativo)`
+              : `Land cover ${diagnostic.anio_fin} & EOO (label: % native habitat)`}
           </text>
 
           <rect x={m1X} y={mY} width={m1W} height={mH} fill="#EAF1F7" />
@@ -283,7 +322,7 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
               <text x={layout.scalePx} y={-4} textAnchor="middle" fontSize={9.8} fontWeight={700} fill="#0f172a" stroke="#fff" strokeWidth={2.2} paintOrder="stroke">
                 {layout.scaleKm} km
               </text>
-              <g transform="translate(10, -34)">
+              <g transform="translate(10, -48)">
                 <line x1={0} y1={16} x2={0} y2={0} stroke="#0f172a" strokeWidth={1.4} />
                 <polygon points="0,-3 -3.5,4 3.5,4" fill="#0f172a" />
                 <text x={0} y={26} textAnchor="middle" fontSize={10.5} fontWeight={700} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke">N</text>
@@ -291,13 +330,13 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
             </g>
           </g>
 
-          {/* Inserto Chile */}
+          {/* Inserto contextual */}
           <rect x={layout.ins.x} y={layout.ins.y} width={layout.ins.w} height={layout.ins.h} fill="#EAF1F7" stroke="#334155" strokeWidth={0.9} />
           <g clipPath="url(#clip-12c-ins)">
             {layout.ins.path && <path d={layout.ins.path} fill="#D1D5DB" stroke="#475569" strokeWidth={0.5} />}
             <rect x={layout.ins.rx} y={layout.ins.ry} width={layout.ins.rw} height={layout.ins.rh} fill="none" stroke="#B2182B" strokeWidth={1.5} />
           </g>
-          <text x={layout.ins.x + layout.ins.w / 2} y={layout.ins.y + 11} textAnchor="middle" fontSize={9} fontWeight={700} fill="#0f172a">Chile</text>
+          <text x={layout.ins.x + layout.ins.w / 2} y={layout.ins.y + 11} textAnchor="middle" fontSize={9} fontWeight={700} fill="#0f172a">{layout.ins.label}</text>
 
           <rect x={m1X} y={mY} width={m1W} height={mH} fill="none" stroke="#1e293b" strokeWidth={1.0} />
 
@@ -305,8 +344,12 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
           <text x={m2X - 20} y={25} fontSize={15} fontWeight={700} fill="#0f172a">b</text>
           <text x={m2X} y={25} fontSize={12.5} fontWeight={500} fill="#1e293b">
             {hasFuego
-              ? `Pérdida de bosque (${diagnostic.anio_inicio}–${diagnostic.anio_fin}) e incendios (etiqueta: % quemado)`
-              : `Pérdida de bosque (${diagnostic.anio_inicio}–${diagnostic.anio_fin}) y EOO (etiqueta: tasa r)`}
+              ? (locale === 'es'
+                  ? `Pérdida de hábitat (${diagnostic.anio_inicio}–${diagnostic.anio_fin}) e incendios (etiqueta: % quemado)`
+                  : `Habitat loss (${diagnostic.anio_inicio}–${diagnostic.anio_fin}) & wildfires (label: % burned)`)
+              : (locale === 'es'
+                  ? `Pérdida de hábitat (${diagnostic.anio_inicio}–${diagnostic.anio_fin}) y EOO (etiqueta: tasa r)`
+                  : `Habitat loss (${diagnostic.anio_inicio}–${diagnostic.anio_fin}) & EOO (label: annual rate r)`)}
           </text>
 
           <rect x={m2X} y={mY} width={m2W} height={mH} fill="#EAF1F7" />
@@ -326,7 +369,7 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
                     const v = loc.fuego_pct_quemado ?? 0;
                     return v > 0 && v < 0.5 ? `${loc.codigo} (<1%)` : `${loc.codigo} (${Math.round(v)}%)`;
                   })()
-                : `${loc.codigo} (${(loc.tasa_puyravaud_r ?? 0) >= 0 ? '+' : ''}${(loc.tasa_puyravaud_r ?? 0).toFixed(1)}%/a)`;
+                : `${loc.codigo} (${(loc.tasa_puyravaud_r ?? 0) >= 0 ? '+' : ''}${(loc.tasa_puyravaud_r ?? 0).toFixed(1)}${locale === 'es' ? '%/a' : '%/yr'})`;
               return (
                 <g key={`m2-${loc.codigo}`}>
                   <ellipse cx={px} cy={py} rx={layout.bufRx} ry={layout.bufRy} fill="none" stroke="#334155" strokeWidth={0.9} strokeDasharray="2,2" />
@@ -341,13 +384,13 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
           </g>
           <rect x={m2X} y={mY} width={m2W} height={mH} fill="none" stroke="#1e293b" strokeWidth={1.0} />
 
-          {/* Coordenadas Latitud / Longitud */}
+          {/* Coordenadas Latitud / Longitud con hemisferio dinámico */}
           {yTicks.map((lat, i) => {
             const [, ty] = layout.p1(layout.xmin, lat);
             return (
               <g key={`yt-${i}`}>
                 <line x1={m1X - 4} y1={ty} x2={m1X} y2={ty} stroke="#1e293b" strokeWidth={0.8} />
-                <text x={m1X - 7} y={ty + 3} textAnchor="end" fontSize={9.6} fill="#334155">{Math.abs(lat).toFixed(1)}°S</text>
+                <text x={m1X - 7} y={ty + 3} textAnchor="end" fontSize={9.6} fill="#334155">{formatLatTick(lat)}</text>
                 <line x1={m2X - 4} y1={ty} x2={m2X} y2={ty} stroke="#1e293b" strokeWidth={0.8} />
               </g>
             );
@@ -358,26 +401,32 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
             return (
               <g key={`xt-${i}`}>
                 <line x1={t1} y1={mY + mH} x2={t1} y2={mY + mH + 4} stroke="#1e293b" strokeWidth={0.8} />
-                <text x={t1} y={mY + mH + 16} textAnchor="middle" fontSize={9.6} fill="#334155">{Math.abs(lon).toFixed(1)}°O</text>
+                <text x={t1} y={mY + mH + 16} textAnchor="middle" fontSize={9.6} fill="#334155">{formatLonTick(lon, locale)}</text>
                 <line x1={t2} y1={mY + mH} x2={t2} y2={mY + mH + 4} stroke="#1e293b" strokeWidth={0.8} />
-                <text x={t2} y={mY + mH + 16} textAnchor="middle" fontSize={9.6} fill="#334155">{Math.abs(lon).toFixed(1)}°O</text>
+                <text x={t2} y={mY + mH + 16} textAnchor="middle" fontSize={9.6} fill="#334155">{formatLonTick(lon, locale)}</text>
               </g>
             );
           })}
-          <text x={17} y={mY + mH / 2} transform={`rotate(-90 17 ${mY + mH / 2})`} textAnchor="middle" fontSize={11} fill="#0f172a">Latitud</text>
-          <text x={m1X + m1W / 2} y={mY + mH + 32} textAnchor="middle" fontSize={10.8} fill="#0f172a">Longitud</text>
-          <text x={m2X + m2W / 2} y={mY + mH + 32} textAnchor="middle" fontSize={10.8} fill="#0f172a">Longitud</text>
+          <text x={17} y={mY + mH / 2} transform={`rotate(-90 17 ${mY + mH / 2})`} textAnchor="middle" fontSize={11} fill="#0f172a">
+            {locale === 'es' ? 'Latitud' : 'Latitude'}
+          </text>
+          <text x={m1X + m1W / 2} y={mY + mH + 32} textAnchor="middle" fontSize={10.8} fill="#0f172a">
+            {locale === 'es' ? 'Longitud' : 'Longitude'}
+          </text>
+          <text x={m2X + m2W / 2} y={mY + mH + 32} textAnchor="middle" fontSize={10.8} fill="#0f172a">
+            {locale === 'es' ? 'Longitud' : 'Longitude'}
+          </text>
 
           {/* Leyendas inferiores */}
           <g transform={`translate(${m1X + 4}, ${H - 36})`}>
             {[
-              { color: '#2E8555', label: 'Bosque nativo', line: false },
-              { color: '#9E7B42', label: 'Plantaciones', line: false },
-              { color: '#D4C8A3', label: 'Matorral', line: false },
-              { color: '#E5C5D5', label: 'Agro / Pastura', line: false },
-              { color: '#D16658', label: 'Infraestructura', line: false },
-              { color: '#1B365D', label: 'Contorno EOO', line: true, dash: '6,3' },
-              { color: '#334155', label: 'Buffer 7,5 km', line: true, dash: '2,2' },
+              { color: '#2E8555', label: t.grpBn, line: false },
+              { color: '#9E7B42', label: t.plantations, line: false },
+              { color: '#D4C8A3', label: t.grpMat, line: false },
+              { color: '#E5C5D5', label: t.grpAgro, line: false },
+              { color: '#D16658', label: t.grpInfra, line: false },
+              { color: '#1B365D', label: t.layerEoo, line: true, dash: '6,3' },
+              { color: '#334155', label: `Buffer ${(bufferRadiusM / 1000).toFixed(1)} km`, line: true, dash: '2,2' },
             ].map((it, idx) => {
               const col = idx % 4;
               const row = Math.floor(idx / 4);
@@ -388,7 +437,7 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
                   ) : (
                     <rect x={0} y={-8} width={13} height={9} fill={it.color} stroke="#475569" strokeWidth={0.5} />
                   )}
-                  <text x={19} y={0} fontSize={9.6} fill="#1e293b">{it.label}</text>
+                  <text x={19} y={0} fontSize={9.2} fill="#1e293b">{it.label}</text>
                 </g>
               );
             })}
@@ -398,18 +447,18 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
             {[
               ...(hasRaster
                 ? [
-                    { color: '#C4DEC7', label: `Bosque nativo (${diagnostic.anio_fin})`, line: false },
-                    { color: '#D98C21', label: `Pérdida BN (${diagnostic.anio_inicio}–${diagnostic.anio_fin})`, line: false },
+                    { color: '#C4DEC7', label: `${t.nativeForest} (${diagnostic.anio_fin})`, line: false },
+                    { color: '#D98C21', label: `${locale === 'es' ? 'Pérdida' : 'Loss'} (${diagnostic.anio_inicio}–${diagnostic.anio_fin})`, line: false },
                     ...(rasterUrls?.tieneFuego
                       ? [
-                          { color: '#D94826', label: 'Quemado 1 vez (2013–2025)', line: false },
-                          { color: '#7F000D', label: 'Quemado ≥2 veces', line: false },
+                          { color: '#D94826', label: locale === 'es' ? 'Quemado 1 vez' : 'Burned 1×', line: false },
+                          { color: '#7F000D', label: locale === 'es' ? 'Quemado ≥2 veces' : 'Burned ≥2×', line: false },
                         ]
                       : []),
                   ]
                 : []),
-              { color: '#1B365D', label: 'Contorno EOO', line: true, dash: '6,3' },
-              { color: '#334155', label: 'Buffer 7,5 km', line: true, dash: '2,2' },
+              { color: '#1B365D', label: t.layerEoo, line: true, dash: '6,3' },
+              { color: '#334155', label: `Buffer ${(bufferRadiusM / 1000).toFixed(1)} km`, line: true, dash: '2,2' },
             ].map((it, idx) => {
               const col = idx % 3;
               const row = Math.floor(idx / 3);
@@ -420,7 +469,7 @@ export const FigureMapBiomas12C: React.FC<Props> = ({
                   ) : (
                     <rect x={0} y={-8} width={13} height={9} fill={it.color} stroke="#475569" strokeWidth={0.5} />
                   )}
-                  <text x={19} y={0} fontSize={9.6} fill="#1e293b">{it.label}</text>
+                  <text x={19} y={0} fontSize={9.2} fill="#1e293b">{it.label}</text>
                 </g>
               );
             })}

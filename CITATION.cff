@@ -1,12 +1,13 @@
 cff-version: 1.2.0
-message: "Si utilizas este flujo o cuaderno en tu investigación o docencia, por favor cítalo usando estos metadatos."
-title: "ByC 2026: Herramientas abiertas para evaluación espacial UICN/RCE (EOO, AOO), biodiversidad local, estructura genética y amenazas de uso del suelo (MapBiomas Chile) en flora nativa de Chile"
+message: "Si utilizas esta plataforma o cuaderno en tu investigación o docencia, por favor cítalo usando estos metadatos."
+title: "ByC 2026: Plataforma abierta Rust/WebAssembly de evaluación espacial UICN/RCE, biodiversidad, genética del paisaje bayesiana y amenazas satelitales globales"
+abstract: "Plataforma científica y educativa de código abierto (aplicación web Rust/WebAssembly sin servidor y cuaderno interoperable en Google Colab) para la evaluación espacial bajo el Criterio B de la UICN v16 y el RCE de Chile (EOO, AOO, localidades y subpoblaciones), análisis de biodiversidad local (números de Hill y cobertura de Chao-Jost), inferencia bayesiana de estructura genética poblacional con MCMC paralelo, selección de K (Evanno y Puechmaille), convergencia Gelman-Rubin, interpolación exploratoria IDW y diagnóstico multitemporal de amenazas satelitales a 30 m (MapBiomas, Hansen Global Forest Change, ESA WorldCover y perfiles LUT personalizables), con exportación directa a GeoPackage para QGIS y manifiestos FAIR."
 type: software
-version: "1.1.0"
-date-released: "2026-11-19"
+version: "2.0.0"
+date-released: "2026-12-23"
 license: MIT
 repository-code: "https://github.com/magdzraw/byc-2026"
-url: "https://github.com/magdzraw/byc-2026"
+url: "https://magdzraw.github.io/byc-2026/"
 authors:
   - family-names: "Aguirre-Díaz"
     given-names: "Mauricio"
@@ -21,10 +22,18 @@ keywords:
   - rce-chile
   - eoo
   - aoo
+  - gbif
+  - landscape-genetics
   - population-genetics
+  - bayesian-inference
   - structure
+  - idw-interpolation
   - biodiversity
   - land-use-change
-  - mapbiomas-chile
-  - chilean-flora
-  - google-colab
+  - mapbiomas
+  - hansen-gfc
+  - esa-worldcover
+  - rust
+  - webassembly
+  - geopackage
+  - qgis

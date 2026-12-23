@@ -1,7 +1,7 @@
 {
   "name": "byc-2026-web",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "wasm:build": "wasm-pack build crates/byc-core --target web --release --out-dir ../../src/wasm",

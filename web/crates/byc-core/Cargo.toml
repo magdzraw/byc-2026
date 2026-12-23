@@ -2,7 +2,7 @@
 name = "byc-core"
 version = "0.1.0"
 edition = "2021"
-description = "Motor científico en Rust/WebAssembly para conservación UICN/RCE, genética bayesiana poblacional y diagnóstico MapBiomas Chile."
+description = "Motor científico en Rust/WebAssembly para evaluación espacial UICN/RCE, biodiversidad, inferencia bayesiana de estructura genética y análisis satelital multitemporal."
 license = "MIT"
 
 [lib]

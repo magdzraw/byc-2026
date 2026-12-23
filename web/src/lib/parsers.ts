@@ -112,14 +112,108 @@ export function parseGenAlExWorkbook(buffer: ArrayBuffer): GenotypeInput {
 }
 
 /**
+ * Parsea planillas CSV en formato estándar GenAlEx (mismo esquema de 3 filas de encabezado que .xlsx).
+ */
+export function parseGenAlExCsv(text: string): GenotypeInput {
+  const rawLines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (rawLines.length < 4) {
+    throw new Error('Formato GenAlEx CSV inválido: se esperan al menos 4 filas.');
+  }
+  const sep = rawLines[2].includes(';') && !rawLines[2].includes(',') ? ';' : ',';
+  const rows = rawLines.map((ln) =>
+    ln.split(sep).map((cell) => {
+      const cleaned = cell.replace(/^"|"$/g, '').trim();
+      return cleaned === '' ? null : cleaned;
+    })
+  );
+
+  const r0 = rows[0];
+  const r1 = rows[1];
+  const r2 = rows[2];
+
+  const nLociDecl = Number(r0[0]);
+  const nLoci = Number.isFinite(nLociDecl) && nLociDecl > 0
+    ? Math.floor(nLociDecl)
+    : Math.max(1, Math.floor((r2.length - 2) / 2));
+  const markerType = String(r1[0] ?? 'SSR').trim() || 'SSR';
+
+  const locusNames: string[] = [];
+  for (let l = 0; l < nLoci; l++) {
+    const raw = r2[2 + l * 2];
+    locusNames.push(raw !== null && raw !== undefined && String(raw).trim() !== '' ? String(raw).trim() : `loc-${l + 1}`);
+  }
+
+  const popMap = new Map<string, number>();
+  const popNames: string[] = [];
+  const nPopsDecl = Number(r0[2]);
+  if (Number.isFinite(nPopsDecl) && nPopsDecl > 0) {
+    for (let p = 0; p < nPopsDecl; p++) {
+      const pn = r1[3 + p];
+      if (pn !== null && pn !== undefined && String(pn).trim() !== '') {
+        const s = String(pn).trim();
+        if (!popMap.has(s)) {
+          popMap.set(s, popNames.length);
+          popNames.push(s);
+        }
+      }
+    }
+  }
+
+  const sampleIds: string[] = [];
+  const popIndices: number[] = [];
+  const alleles: number[] = [];
+
+  for (let r = 3; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row || row.length < 4) continue;
+    const sid = row[0];
+    const popRaw = row[1];
+    if (!sid || !popRaw) continue;
+    const popCode = String(popRaw).trim();
+    if (!popMap.has(popCode)) {
+      popMap.set(popCode, popNames.length);
+      popNames.push(popCode);
+    }
+    sampleIds.push(String(sid).trim());
+    popIndices.push(popMap.get(popCode)!);
+    for (let l = 0; l < nLoci; l++) {
+      const v1 = Number(row[2 + l * 2]);
+      const v2 = Number(row[2 + l * 2 + 1]);
+      // En estándar GenAlEx, 0 o <=0 indica dato faltante
+      alleles.push(Number.isFinite(v1) && v1 > 0 ? Math.round(v1) : -9);
+      alleles.push(Number.isFinite(v2) && v2 > 0 ? Math.round(v2) : -9);
+    }
+  }
+
+  if (sampleIds.length === 0) {
+    throw new Error('No se encontraron individuos válidos en el CSV de GenAlEx.');
+  }
+  return {
+    marker_type: markerType,
+    locus_names: locusNames,
+    sample_ids: sampleIds,
+    pop_names: popNames,
+    pop_indices: popIndices,
+    alleles,
+    ploidy: 2,
+  };
+}
+
+/**
  * Parsea un archivo de genotipos en formato STRUCTURE (project_data / *.str / *.txt):
  *   Soporta tanto formato de 1 línea por individuo (2*L columnas) como 2 líneas por individuo.
+ *   CORRECCION METODOLOGICA: preserva alelos codificados como 0 (estándar en SNPs bialélicos 0/1);
+ *   únicamente valores negativos (p. ej. -9) o iguales a missingCode se tratan como datos faltantes.
  */
-export function parseStructureInputText(text: string, fallbackPopNames?: string[]): GenotypeInput {
+export function parseStructureInputText(
+  text: string,
+  fallbackPopNames?: string[],
+  missingCode: number = -9
+): GenotypeInput {
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+    .filter((l) => l.length > 0 && !l.startsWith('#'));
   if (lines.length < 2) {
     throw new Error('Archivo de entrada STRUCTURE demasiado corto.');
   }
@@ -137,11 +231,11 @@ export function parseStructureInputText(text: string, fallbackPopNames?: string[
   let ploidyPerRow: number;
   let prefixCols: number;
 
-  if (hasHeader && firstTokens.length * 2 + 2 <= nDataCols && firstTokens.length * 2 + 4 >= nDataCols) {
+  if (hasHeader && firstTokens.length * 2 + 1 <= nDataCols && firstTokens.length * 2 + 4 >= nDataCols) {
     nLoci = firstTokens.length;
     ploidyPerRow = 2;
     prefixCols = nDataCols - nLoci * 2;
-  } else if (hasHeader && firstTokens.length + 2 <= nDataCols && firstTokens.length + 4 >= nDataCols) {
+  } else if (hasHeader && firstTokens.length + 1 <= nDataCols && firstTokens.length + 4 >= nDataCols) {
     nLoci = firstTokens.length;
     ploidyPerRow = 1;
     prefixCols = nDataCols - nLoci;
@@ -161,6 +255,16 @@ export function parseStructureInputText(text: string, fallbackPopNames?: string[
   const sampleIds: string[] = [];
   const popIndices: number[] = [];
   const alleles: number[] = [];
+  const validAlleleSet = new Set<number>();
+
+  const parseAllele = (tok: string): number => {
+    const v = Number(tok);
+    if (!Number.isFinite(v)) return -9;
+    const iv = Math.round(v);
+    if (iv === missingCode || iv < 0) return -9;
+    validAlleleSet.add(iv);
+    return iv;
+  };
 
   const resolvePopName = (raw: string): string => {
     const num = Number(raw);
@@ -175,7 +279,7 @@ export function parseStructureInputText(text: string, fallbackPopNames?: string[
       const toks = ln.split(/\s+/);
       if (toks.length < prefixCols + nLoci * 2) continue;
       const sid = toks[0];
-      const popLabel = resolvePopName(toks[1]);
+      const popLabel = prefixCols >= 2 ? resolvePopName(toks[1]) : 'P1';
       if (!popMap.has(popLabel)) {
         popMap.set(popLabel, popNames.length);
         popNames.push(popLabel);
@@ -183,8 +287,7 @@ export function parseStructureInputText(text: string, fallbackPopNames?: string[
       sampleIds.push(sid);
       popIndices.push(popMap.get(popLabel)!);
       for (let i = 0; i < nLoci * 2; i++) {
-        const v = Number(toks[prefixCols + i]);
-        alleles.push(Number.isFinite(v) && v > 0 ? Math.round(v) : -9);
+        alleles.push(parseAllele(toks[prefixCols + i]));
       }
     }
   } else {
@@ -194,7 +297,7 @@ export function parseStructureInputText(text: string, fallbackPopNames?: string[
       const t2 = dataLines[r + 1].split(/\s+/);
       if (t1.length < prefixCols + nLoci || t2.length < prefixCols + nLoci) continue;
       const sid = t1[0];
-      const popLabel = resolvePopName(t1[1]);
+      const popLabel = prefixCols >= 2 ? resolvePopName(t1[1]) : 'P1';
       if (!popMap.has(popLabel)) {
         popMap.set(popLabel, popNames.length);
         popNames.push(popLabel);
@@ -202,10 +305,8 @@ export function parseStructureInputText(text: string, fallbackPopNames?: string[
       sampleIds.push(sid);
       popIndices.push(popMap.get(popLabel)!);
       for (let l = 0; l < nLoci; l++) {
-        const v1 = Number(t1[prefixCols + l]);
-        const v2 = Number(t2[prefixCols + l]);
-        alleles.push(Number.isFinite(v1) && v1 > 0 ? Math.round(v1) : -9);
-        alleles.push(Number.isFinite(v2) && v2 > 0 ? Math.round(v2) : -9);
+        alleles.push(parseAllele(t1[prefixCols + l]));
+        alleles.push(parseAllele(t2[prefixCols + l]));
       }
     }
   }
@@ -214,8 +315,180 @@ export function parseStructureInputText(text: string, fallbackPopNames?: string[
     throw new Error('No se pudieron leer individuos válidos en el archivo STRUCTURE.');
   }
 
+  // Detectar si los alelos corresponden a SNPs bialélicos (0/1 o 1/2/3/4) vs SSR (tamaños en pb)
+  const maxAllele = validAlleleSet.size > 0 ? Math.max(...validAlleleSet) : 0;
+  const markerType = validAlleleSet.size <= 4 && maxAllele <= 4 ? 'SNP (STRUCTURE)' : 'SSR (STRUCTURE)';
+
   return {
-    marker_type: 'SSR / STRUCTURE',
+    marker_type: markerType,
+    locus_names: locusNames,
+    sample_ids: sampleIds,
+    pop_names: popNames,
+    pop_indices: popIndices,
+    alleles,
+    ploidy: 2,
+  };
+}
+
+/**
+ * Parsea un archivo estándar Genepop (.gen / .genepop) diploide (alelos de 2 o 3 dígitos; 00/000 = faltante).
+ */
+export function parseGenepopText(text: string): GenotypeInput {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+  if (lines.length < 4) {
+    throw new Error('Archivo Genepop demasiado corto.');
+  }
+
+  // Línea 0 es título; las líneas hasta el primer "POP" son nombres de loci (1 por línea o separados por coma)
+  const locusNames: string[] = [];
+  let idx = 1;
+  while (idx < lines.length && !/^pop\b/i.test(lines[idx])) {
+    const parts = lines[idx].split(',').map((s) => s.trim()).filter(Boolean);
+    locusNames.push(...parts);
+    idx++;
+  }
+  if (locusNames.length === 0 || idx >= lines.length) {
+    throw new Error('Formato Genepop inválido: no se encontraron encabezados de loci o bloque POP.');
+  }
+
+  const nLoci = locusNames.length;
+  const sampleIds: string[] = [];
+  const popNames: string[] = [];
+  const popIndices: number[] = [];
+  const alleles: number[] = [];
+  let curPop = -1;
+
+  for (; idx < lines.length; idx++) {
+    const ln = lines[idx];
+    if (/^pop\b/i.test(ln)) {
+      curPop++;
+      const label = ln.replace(/^pop\s*/i, '').trim() || `P${curPop + 1}`;
+      popNames.push(label);
+      continue;
+    }
+    const commaPos = ln.indexOf(',');
+    if (commaPos < 0 || curPop < 0) continue;
+    const sid = ln.slice(0, commaPos).trim() || `ind_${sampleIds.length + 1}`;
+    const genoToks = ln.slice(commaPos + 1).trim().split(/\s+/).filter(Boolean);
+    if (genoToks.length < nLoci) continue;
+
+    sampleIds.push(sid);
+    popIndices.push(curPop);
+
+    for (let l = 0; l < nLoci; l++) {
+      const tok = genoToks[l];
+      const half = tok.length === 6 ? 3 : tok.length === 4 ? 2 : Math.floor(tok.length / 2);
+      if (half < 2 || tok.length !== half * 2) {
+        alleles.push(-9, -9);
+        continue;
+      }
+      const a1 = parseInt(tok.slice(0, half), 10);
+      const a2 = parseInt(tok.slice(half), 10);
+      alleles.push(Number.isFinite(a1) && a1 > 0 ? a1 : -9);
+      alleles.push(Number.isFinite(a2) && a2 > 0 ? a2 : -9);
+    }
+  }
+
+  if (sampleIds.length === 0) {
+    throw new Error('No se encontraron genotipos válidos en el archivo Genepop.');
+  }
+
+  return {
+    marker_type: 'SSR / Genepop',
+    locus_names: locusNames,
+    sample_ids: sampleIds,
+    pop_names: popNames,
+    pop_indices: popIndices,
+    alleles,
+    ploidy: 2,
+  };
+}
+
+/**
+ * Parsea un archivo VCF estándar (.vcf) de SNPs diploides (GT 0/0, 0|1, 1/1; ./. = faltante).
+ * Infiera el código de población a partir del prefijo del ID de muestra (p. ej. "POP_01" o "POP-01")
+ * o utiliza un único grupo si los nombres no comparten prefijos.
+ */
+export function parseVcfText(text: string): GenotypeInput {
+  const lines = text.split(/\r?\n/);
+  let sampleIds: string[] = [];
+  const locusNames: string[] = [];
+  // matriz temporal loci x individuos x 2
+  const locusRows: number[][] = [];
+
+  for (const rawLn of lines) {
+    const ln = rawLn.trim();
+    if (!ln || ln.startsWith('##')) continue;
+    if (ln.startsWith('#CHROM')) {
+      const cols = ln.split('\t');
+      if (cols.length < 10) throw new Error('Encabezado #CHROM del VCF sin columnas de muestras.');
+      sampleIds = cols.slice(9).map((s) => s.trim());
+      continue;
+    }
+    if (sampleIds.length === 0) continue;
+    const cols = ln.split('\t');
+    if (cols.length < 9 + sampleIds.length) continue;
+
+    const chrom = cols[0];
+    const pos = cols[1];
+    const vid = cols[2] && cols[2] !== '.' ? cols[2] : `${chrom}:${pos}`;
+    const fmt = cols[8].split(':');
+    const gtIdx = fmt.indexOf('GT');
+    if (gtIdx < 0) continue;
+
+    const rowAlleles: number[] = new Array(sampleIds.length * 2).fill(-9);
+    for (let i = 0; i < sampleIds.length; i++) {
+      const fields = cols[9 + i].split(':');
+      const gt = fields[gtIdx] ?? './.';
+      const parts = gt.split(/[\/|]/);
+      if (parts.length >= 2) {
+        const a1 = parts[0] === '.' ? -9 : parseInt(parts[0], 10);
+        const a2 = parts[1] === '.' ? -9 : parseInt(parts[1], 10);
+        rowAlleles[i * 2] = Number.isFinite(a1) && a1 >= 0 ? a1 : -9;
+        rowAlleles[i * 2 + 1] = Number.isFinite(a2) && a2 >= 0 ? a2 : -9;
+      }
+    }
+    locusNames.push(vid);
+    locusRows.push(rowAlleles);
+  }
+
+  if (sampleIds.length === 0 || locusNames.length === 0) {
+    throw new Error('No se encontraron variantes SNP válidas con campo GT en el archivo VCF.');
+  }
+
+  // Inferir poblaciones por prefijo antes de "_" o "-" si produce grupos con repetición
+  const rawPrefixes = sampleIds.map((s) => {
+    const m = s.match(/^([A-Za-z0-9]+)[_-]/);
+    return m ? m[1] : 'P1';
+  });
+  const uniquePref = new Set(rawPrefixes);
+  const usePrefixes = uniquePref.size > 1 && uniquePref.size < sampleIds.length;
+  const popMap = new Map<string, number>();
+  const popNames: string[] = [];
+  const popIndices: number[] = [];
+
+  for (let i = 0; i < sampleIds.length; i++) {
+    const pn = usePrefixes ? rawPrefixes[i] : 'P1';
+    if (!popMap.has(pn)) {
+      popMap.set(pn, popNames.length);
+      popNames.push(pn);
+    }
+    popIndices.push(popMap.get(pn)!);
+  }
+
+  // Transponer a plano [ind * nLoci * 2 + loc * 2 + a]
+  const nLoci = locusNames.length;
+  const alleles = new Array<number>(sampleIds.length * nLoci * 2);
+  for (let i = 0; i < sampleIds.length; i++) {
+    for (let l = 0; l < nLoci; l++) {
+      const dst = (i * nLoci + l) * 2;
+      alleles[dst] = locusRows[l][i * 2];
+      alleles[dst + 1] = locusRows[l][i * 2 + 1];
+    }
+  }
+
+  return {
+    marker_type: 'SNP (VCF)',
     locus_names: locusNames,
     sample_ids: sampleIds,
     pop_names: popNames,
@@ -355,32 +628,77 @@ export function parseStructureResultsZip(buffer: ArrayBuffer): {
   return { runs, popIndices, nPops };
 }
 
+function splitDelimitedLine(line: string, sep: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === sep && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 /**
- * Parsea un CSV personalizado de localidades (Especie, Codigo, Referencia, Lat, Lon).
+ * Parsea un CSV/TSV de localidades u ocurrencias (formato curso: Especie, Codigo, Referencia, Lat, Lon;
+ * y estándar Darwin Core / GBIF: decimalLatitude, decimalLongitude, locality, gbifID, etc.).
  */
 export function parseCustomCoordinatesCsv(text: string): LocalityPoint[] {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const cleaned = text.replace(/^\uFEFF/, '');
+  const lines = cleaned.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 2) throw new Error('El CSV de coordenadas debe tener encabezado y al menos una fila.');
-  const sep = lines[0].includes(';') ? ';' : ',';
-  const hdr = lines[0].split(sep).map((h) => h.replace(/^"|"$/g, '').trim().toLowerCase());
 
-  const idxLat = hdr.findIndex((h) => h === 'lat' || h === 'latitude');
-  const idxLon = hdr.findIndex((h) => h === 'lon' || h === 'long' || h === 'longitude');
-  const idxCod = hdr.findIndex((h) => h === 'codigo' || h === 'código' || h === 'code' || h === 'cod');
-  const idxRef = hdr.findIndex((h) => h === 'referencia' || h === 'localidad' || h === 'nombre' || h === 'sitio');
+  const first = lines[0];
+  const tabCount = (first.match(/\t/g) ?? []).length;
+  const semiCount = (first.match(/;/g) ?? []).length;
+  const commaCount = (first.match(/,/g) ?? []).length;
+  const sep = tabCount >= semiCount && tabCount >= commaCount && tabCount > 0 ? '\t' : semiCount > commaCount ? ';' : ',';
+
+  const hdr = splitDelimitedLine(first, sep).map((h) => h.replace(/^"|"$/g, '').trim().toLowerCase());
+
+  const idxLat = hdr.findIndex((h) =>
+    ['lat', 'latitude', 'decimallatitude', 'decimal_latitude', 'latitud', 'y'].includes(h)
+  );
+  const idxLon = hdr.findIndex((h) =>
+    ['lon', 'long', 'lng', 'longitude', 'decimallongitude', 'decimal_longitude', 'longitud', 'x'].includes(h)
+  );
+  const idxCod = hdr.findIndex((h) =>
+    ['codigo', 'código', 'code', 'cod', 'pop', 'site', 'id', 'catalognumber', 'gbifid', 'occurrenceid'].includes(h)
+  );
+  const idxRef = hdr.findIndex((h) =>
+    ['referencia', 'localidad', 'locality', 'verbatimlocality', 'nombre', 'sitio', 'stateprovince', 'municipality', 'county', 'countrycode'].includes(h)
+  );
+
   if (idxLat < 0 || idxLon < 0) {
-    throw new Error('El CSV debe incluir columnas "Lat" y "Lon" en grados decimales.');
+    throw new Error('El CSV debe incluir columnas de latitud/longitud (Lat/Lon o decimalLatitude/decimalLongitude).');
   }
 
   const pts: LocalityPoint[] = [];
   for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(sep).map((c) => c.replace(/^"|"$/g, '').trim());
+    const cols = splitDelimitedLine(lines[i], sep);
     const lat = parseFloat((cols[idxLat] ?? '').replace(',', '.'));
     const lon = parseFloat((cols[idxLon] ?? '').replace(',', '.'));
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-    const cod = idxCod >= 0 && cols[idxCod] ? cols[idxCod] : `L${pts.length + 1}`;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+    const rawCod = idxCod >= 0 && cols[idxCod] ? cols[idxCod] : `L${pts.length + 1}`;
+    const cod = rawCod.length > 18 ? rawCod.slice(0, 18) : rawCod;
     const ref = idxRef >= 0 && cols[idxRef] ? cols[idxRef] : cod;
     pts.push({ id: pts.length + 1, codigo: cod, referencia: ref, lat, lon });
   }
   return pts;
 }
+
+export const parseOccurrencesCsv = parseCustomCoordinatesCsv;

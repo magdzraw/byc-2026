@@ -182,6 +182,43 @@ export function analyzeBufferRasterWasm(payload: {
   return callWasm('ANALYZE_BUFFER_RASTER', payload);
 }
 
+export function analyzeBufferRasterLutWasm(payload: {
+  lulcBands: Uint8Array;
+  nBands: number;
+  fuegoBands?: Uint8Array;
+  width: number;
+  height: number;
+  winXmin: number;
+  winYmin: number;
+  winXmax: number;
+  winYmax: number;
+  centerLon: number;
+  centerLat: number;
+  radiusM: number;
+  dtYears: number;
+  classLut: Uint8Array;
+}): Promise<any> {
+  return callWasm('ANALYZE_BUFFER_RASTER_LUT', payload);
+}
+
+export function analyzeBufferHansenGfcWasm(payload: {
+  treecover2000: Uint8Array;
+  lossyear: Uint8Array;
+  width: number;
+  height: number;
+  winXmin: number;
+  winYmin: number;
+  winXmax: number;
+  winYmax: number;
+  centerLon: number;
+  centerLat: number;
+  radiusM: number;
+  canopyThresholdPct?: number;
+  endYearOffset?: number;
+}): Promise<any> {
+  return callWasm('ANALYZE_BUFFER_HANSEN_GFC', payload);
+}
+
 export function renderMapBiomasRgbaWasm(
   lulcIni: Uint8Array,
   lulcFin: Uint8Array,
@@ -196,8 +233,28 @@ export function renderMapBiomasRgbaWasm(
   });
 }
 
+export function renderMapBiomasRgbaLutWasm(
+  lulcIni: Uint8Array,
+  lulcFin: Uint8Array,
+  fuegoFreq: Uint8Array | undefined,
+  classLut: Uint8Array,
+  mode: 0 | 1 | 2 | 3 | 4 | 5
+): Promise<Uint8Array> {
+  return callWasm('RENDER_MAPBIOMAS_RGBA_LUT', {
+    lulcIni,
+    lulcFin,
+    fuegoFreq,
+    classLut,
+    mode,
+  });
+}
+
+export function projectUtmWasm(coords: Float64Array, zone: number, isSouth = true): Promise<Float64Array> {
+  return callWasm('PROJECT_UTM', { coords, zone, isSouth });
+}
+
 export function projectUtmSouthWasm(coords: Float64Array, zone: 18 | 19): Promise<Float64Array> {
-  return callWasm('PROJECT_UTM', { coords, zone });
+  return projectUtmWasm(coords, zone, true);
 }
 
 export interface ParallelMcmcProgress {
@@ -220,6 +277,7 @@ export async function runParallelBayesianGrid(
     burnin: number;
     mcmcReps: number;
     correlatedFreqs: boolean;
+    locprior?: boolean;
     alphaInit: number;
     lambda: number;
   },
@@ -236,6 +294,7 @@ export async function runParallelBayesianGrid(
         mcmc_reps: params.mcmcReps,
         thin: 10,
         correlated_freqs: params.correlatedFreqs,
+        locprior: Boolean(params.locprior),
         alpha_init: params.alphaInit,
         lambda: params.lambda,
         seed: seedBase,

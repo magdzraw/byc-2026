@@ -15,7 +15,7 @@ pub struct GenotypeInput {
     pub pop_names: Vec<String>,
     /// Pop índice (0..n_pops) para cada individuo
     pub pop_indices: Vec<usize>,
-    /// Alelos planos: longitud = n_ind * n_loci * ploidy (<= 0 indica dato faltante)
+    /// Alelos planos: longitud = n_ind * n_loci * ploidy (< 0 indica dato faltante; >= 0 incluye SNPs 0/1)
     pub alleles: Vec<i32>,
     pub ploidy: usize,
 }
@@ -27,6 +27,8 @@ pub struct McmcConfig {
     pub mcmc_reps: usize,
     pub thin: usize,
     pub correlated_freqs: bool,
+    #[serde(default)]
+    pub locprior: bool,
     pub alpha_init: f64,
     pub lambda: f64,
     pub seed: u64,
@@ -42,6 +44,14 @@ pub struct McmcRunResult {
     pub var_ln_like: f64,
     pub alpha_mean: f64,
     pub f_means: Vec<f64>,
+    #[serde(default)]
+    pub locprior_r_mean: Option<f64>,
+    /// Tamaño muestral efectivo (ESS) de la cadena post burn-in de ln L
+    #[serde(default)]
+    pub ess_ln_like: f64,
+    /// Serie submuestreada post burn-in de ln L para calcular R-hat de Gelman-Rubin entre cadenas
+    #[serde(default)]
+    pub post_ln_l_samples: Vec<f64>,
     /// Q individual plano: n_ind * k
     pub q_ind: Vec<f64>,
     /// Q poblacional plano: n_pops * k
@@ -57,12 +67,16 @@ pub struct PopDiversityRow {
     pub n_ind: usize,
     pub n_mean: f64,
     pub na: f64,
+    /// Riqueza alélica rarefactada (El Mousadik & Petit 1996) estandarizada a 2*g_min copias
+    pub ar: f64,
     pub ne: f64,
     pub ho: f64,
     pub he: f64,
     pub uhe: f64,
     pub fis: f64,
     pub private_alleles: usize,
+    pub hwe_tested_loci: usize,
+    pub hwe_sig_loci: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,15 +86,22 @@ pub struct GeneticDiversitySummary {
     pub n_pops: usize,
     pub marker_type: String,
     pub missing_pct: f64,
+    pub rarefaction_g_min: usize,
     pub mean_na: f64,
+    pub mean_ar: f64,
     pub mean_ne: f64,
     pub mean_ho: f64,
     pub mean_he: f64,
     pub mean_fis: f64,
+    /// Gst global de Nei (1973) (retrocompatibilidad GenAlEx)
     pub global_fst: f64,
+    /// Fst global insesgado theta de Weir & Cockerham (1984)
+    pub global_fst_wc: f64,
     pub populations: Vec<PopDiversityRow>,
-    /// Matriz simétrica n_pops x n_pops de Fst pareado
+    /// Matriz simétrica n_pops x n_pops de Gst pareado de Nei
     pub pairwise_fst: Vec<Vec<f64>>,
+    /// Matriz simétrica n_pops x n_pops de Fst pareado insesgado de Weir & Cockerham (1984)
+    pub pairwise_fst_wc: Vec<Vec<f64>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,6 +114,31 @@ pub struct EvannoRow {
     pub l_prime: Option<f64>,
     pub abs_l_double_prime: Option<f64>,
     pub delta_k: Option<f64>,
+    /// Probabilidad posterior aproximada de Pritchard P(K | D)
+    pub pritchard_prob: f64,
+    /// Estadístico de Gelman-Rubin R-hat sobre ln L entre réplicas (>= 2 cadenas)
+    pub rhat_ln_like: Option<f64>,
+    /// Tamaño muestral efectivo medio (ESS) de ln L en este K
+    pub mean_ess_ln_like: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PuechmailleThresholdRow {
+    pub threshold: f64,
+    pub med_med_k: usize,
+    pub med_mean_k: usize,
+    pub max_med_k: usize,
+    pub max_mean_k: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClusterModeSummary {
+    pub mode_id: usize,
+    pub n_reps: usize,
+    pub replicate_ids: Vec<usize>,
+    pub mean_lnpd: f64,
+    pub within_similarity: f64,
+    pub is_major: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,18 +151,32 @@ pub struct PopConsensusRow {
     pub q_max: f64,
     pub entropy_q: f64,
     pub estado_mezcla: String,
+    /// Código neutro independiente del idioma ("PURE" | "ADMIXED")
+    pub admixture_code: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConsensusResult {
     pub k: usize,
+    /// Réplicas utilizadas en el consenso del Modo Mayor (no mezcla modos incompatibles)
     pub n_reps_used: usize,
+    pub total_reps_for_k: usize,
+    pub major_mode_reps: usize,
+    pub n_modes: usize,
+    pub modes: Vec<ClusterModeSummary>,
     pub clumpp_similarity: f64,
+    pub rhat_active_k: Option<f64>,
+    pub mean_ess_active_k: Option<f64>,
     /// Orden de clústeres de Norte a Sur (perm aplicado)
     pub q_ind: Vec<f64>,
     pub populations: Vec<PopConsensusRow>,
     pub evanno: Vec<EvannoRow>,
+    pub puechmaille: Vec<PuechmailleThresholdRow>,
     pub suggested_k: usize,
+    pub suggested_k_puechmaille: usize,
+    pub k1_diagnostic: String,
+    /// Código neutro independiente del idioma ("PANMIXIA" | "STRUCTURE" | "K1_NOT_EVALUATED")
+    pub k1_code: String,
 }
 
 // ============================================================================
@@ -255,7 +315,8 @@ fn encode_genotypes(input: &GenotypeInput) -> EncodedGenotypes {
             let base = (i * n_loci + l) * ploidy;
             for a in 0..ploidy {
                 let raw = *input.alleles.get(base + a).unwrap_or(&-9);
-                if raw > 0 && seen.insert(raw) {
+                // >= 0 preserva alelos SNP codificados como 0/1; < 0 (p. ej. -9) es dato faltante
+                if raw >= 0 && seen.insert(raw) {
                     uniq.push(raw);
                 }
             }
@@ -303,6 +364,112 @@ fn encode_genotypes(input: &GenotypeInput) -> EncodedGenotypes {
 // 1. DIVERSIDAD GENETICA TIPO GENALEX (Na, Ne, Ho, He, uHe, Fis, Fst)
 // ============================================================================
 
+/// Estimador multilocus insesgado theta (Fst) de Weir & Cockerham (1984) para un subconjunto de poblaciones.
+fn weir_cockerham_theta(
+    pop_subset: &[usize],
+    n_loci: usize,
+    n_alleles: &[usize],
+    pop_n_loci: &[Vec<usize>],
+    pop_freqs: &[Vec<Vec<f64>>],
+    pop_het_allele: &[Vec<Vec<usize>>],
+) -> f64 {
+    let mut sum_a = 0.0f64;
+    let mut sum_abc = 0.0f64;
+
+    for l in 0..n_loci {
+        let valid_pops: Vec<usize> = pop_subset
+            .iter()
+            .copied()
+            .filter(|&p| pop_n_loci[p][l] > 0)
+            .collect();
+        let r = valid_pops.len() as f64;
+        if valid_pops.len() < 2 {
+            continue;
+        }
+        let sum_n: f64 = valid_pops.iter().map(|&p| pop_n_loci[p][l] as f64).sum();
+        let sum_n2: f64 = valid_pops
+            .iter()
+            .map(|&p| {
+                let nf = pop_n_loci[p][l] as f64;
+                nf * nf
+            })
+            .sum();
+        let n_bar = sum_n / r;
+        if n_bar <= 1.0 + 1e-9 {
+            continue;
+        }
+        let n_c = (sum_n - sum_n2 / sum_n) / (r - 1.0);
+        if n_c <= 1e-9 {
+            continue;
+        }
+
+        for u in 0..n_alleles[l] {
+            let mut p_bar = 0.0;
+            let mut h_bar = 0.0;
+            for &p in &valid_pops {
+                let ni = pop_n_loci[p][l] as f64;
+                p_bar += ni * pop_freqs[p][l][u];
+                h_bar += pop_het_allele[p][l][u] as f64;
+            }
+            p_bar /= sum_n;
+            h_bar /= sum_n;
+            if p_bar <= 1e-12 || p_bar >= 1.0 - 1e-12 {
+                continue;
+            }
+
+            let mut s2 = 0.0;
+            for &p in &valid_pops {
+                let ni = pop_n_loci[p][l] as f64;
+                let diff = pop_freqs[p][l][u] - p_bar;
+                s2 += ni * diff * diff;
+            }
+            s2 /= (r - 1.0) * n_bar;
+
+            let inner = p_bar * (1.0 - p_bar) - ((r - 1.0) / r) * s2;
+            let a_u = (n_bar / n_c) * (s2 - (1.0 / (n_bar - 1.0)) * (inner - 0.25 * h_bar));
+            let b_u = (n_bar / (n_bar - 1.0)) * (inner - ((2.0 * n_bar - 1.0) / (4.0 * n_bar)) * h_bar);
+            let c_u = 0.5 * h_bar;
+
+            sum_a += a_u;
+            sum_abc += a_u + b_u + c_u;
+        }
+    }
+
+    if sum_abc.abs() > 1e-12 {
+        (sum_a / sum_abc).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Riqueza alélica rarefactada (El Mousadik & Petit 1996) para un locus dado conteos de alelos y 2*g copias.
+fn rarefied_allelic_richness(allele_counts: &[usize], two_g: usize) -> f64 {
+    let n_genes: usize = allele_counts.iter().sum();
+    if n_genes == 0 || two_g == 0 {
+        return 0.0;
+    }
+    let g_eff = two_g.min(n_genes);
+    let nf = n_genes as f64;
+    let gf = g_eff as f64;
+    let log_denom = lgamma(nf + 1.0) - lgamma(nf - gf + 1.0);
+
+    let mut ar = 0.0;
+    for &cnt in allele_counts {
+        if cnt == 0 {
+            continue;
+        }
+        let rem = n_genes - cnt;
+        if rem < g_eff {
+            ar += 1.0;
+        } else {
+            let rf = rem as f64;
+            let log_num = lgamma(rf + 1.0) - lgamma(rf - gf + 1.0);
+            ar += (1.0 - (log_num - log_denom).exp()).clamp(0.0, 1.0);
+        }
+    }
+    ar
+}
+
 pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySummary {
     let enc = encode_genotypes(input);
     let n_ind = enc.n_ind;
@@ -319,7 +486,13 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
         0.0
     };
 
-    // Frecuencias alélicas por población y locus: pop_freqs[p][l][allele]
+    // Conteos y frecuencias alélicas + heterocigotos por alelo (para Weir & Cockerham 1984)
+    let mut pop_allele_counts: Vec<Vec<Vec<usize>>> = (0..n_pops)
+        .map(|_| (0..n_loci).map(|l| vec![0usize; enc.n_alleles[l]]).collect())
+        .collect();
+    let mut pop_het_allele: Vec<Vec<Vec<usize>>> = (0..n_pops)
+        .map(|_| (0..n_loci).map(|l| vec![0usize; enc.n_alleles[l]]).collect())
+        .collect();
     let mut pop_freqs: Vec<Vec<Vec<f64>>> = (0..n_pops)
         .map(|_| (0..n_loci).map(|l| vec![0.0; enc.n_alleles[l]]).collect())
         .collect();
@@ -336,26 +509,35 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
             let a1 = if ploidy >= 2 { enc.encoded[base + 1] } else { a0 };
             if a0 >= 0 && a1 >= 0 {
                 pop_n_loci[p][l] += 1;
-                pop_freqs[p][l][a0 as usize] += 1.0;
-                pop_freqs[p][l][a1 as usize] += 1.0;
+                pop_allele_counts[p][l][a0 as usize] += 1;
+                pop_allele_counts[p][l][a1 as usize] += 1;
                 if ploidy >= 2 && a0 != a1 {
                     pop_het_loci[p][l] += 1;
+                    pop_het_allele[p][l][a0 as usize] += 1;
+                    pop_het_allele[p][l][a1 as usize] += 1;
                 }
             }
         }
     }
 
-    // Normalizar frecuencias
+    // Normalizar frecuencias y hallar g_min global para rarefacción (El Mousadik & Petit 1996)
+    let mut g_min = usize::MAX;
     for p in 0..n_pops {
         for l in 0..n_loci {
-            let denom = (2 * pop_n_loci[p][l]) as f64;
-            if denom > 0.0 {
-                for f in pop_freqs[p][l].iter_mut() {
-                    *f /= denom;
+            let nl = pop_n_loci[p][l];
+            if nl > 0 {
+                g_min = g_min.min(nl);
+                let denom = (2 * nl) as f64;
+                for j in 0..enc.n_alleles[l] {
+                    pop_freqs[p][l][j] = pop_allele_counts[p][l][j] as f64 / denom;
                 }
             }
         }
     }
+    if g_min == usize::MAX {
+        g_min = 1;
+    }
+    let two_g_min = 2 * g_min;
 
     // Contar en cuántas poblaciones está presente cada alelo (para alelos privados)
     let mut allele_pop_presence: Vec<Vec<usize>> = (0..n_loci)
@@ -373,6 +555,7 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
 
     let mut pop_rows = Vec::with_capacity(n_pops);
     let mut sum_na = 0.0;
+    let mut sum_ar = 0.0;
     let mut sum_ne = 0.0;
     let mut sum_ho = 0.0;
     let mut sum_he = 0.0;
@@ -381,6 +564,7 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
 
     for p in 0..n_pops {
         let mut na_acc = 0.0;
+        let mut ar_acc = 0.0;
         let mut ne_acc = 0.0;
         let mut ho_acc = 0.0;
         let mut he_acc = 0.0;
@@ -388,6 +572,8 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
         let mut n_acc = 0.0;
         let mut l_ok = 0usize;
         let mut priv_cnt = 0usize;
+        let mut hwe_tested = 0usize;
+        let mut hwe_sig = 0usize;
 
         for l in 0..n_loci {
             let nl = pop_n_loci[p][l];
@@ -407,6 +593,7 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
                     }
                 }
             }
+            let ar_l = rarefied_allelic_richness(&pop_allele_counts[p][l], two_g_min);
             let ne_l = if sum_p2 > 0.0 { 1.0 / sum_p2 } else { 0.0 };
             let he_l = (1.0 - sum_p2).max(0.0);
             let uhe_l = if nl > 1 {
@@ -416,7 +603,24 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
             };
             let ho_l = pop_het_loci[p][l] as f64 / nl as f64;
 
+            // Prueba HWE agrupada (homocigotos vs heterocigotos, chi2 1 gl, alfa=0.05 -> 3.8415)
+            if na_l >= 2 && nl >= 5 {
+                let nlf = nl as f64;
+                let e_het = nlf * he_l;
+                let e_hom = nlf * sum_p2;
+                if e_het >= 1.0 && e_hom >= 1.0 {
+                    hwe_tested += 1;
+                    let o_het = pop_het_loci[p][l] as f64;
+                    let o_hom = nlf - o_het;
+                    let chi2 = (o_het - e_het).powi(2) / e_het + (o_hom - e_hom).powi(2) / e_hom;
+                    if chi2 > 3.8415 {
+                        hwe_sig += 1;
+                    }
+                }
+            }
+
             na_acc += na_l as f64;
+            ar_acc += ar_l;
             ne_acc += ne_l;
             ho_acc += ho_l;
             he_acc += he_l;
@@ -425,6 +629,7 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
 
         let inv_l = if l_ok > 0 { 1.0 / l_ok as f64 } else { 0.0 };
         let na = na_acc * inv_l;
+        let ar = ar_acc * inv_l;
         let ne = ne_acc * inv_l;
         let ho = ho_acc * inv_l;
         let he = he_acc * inv_l;
@@ -434,6 +639,7 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
         if l_ok > 0 {
             valid_pops += 1;
             sum_na += na;
+            sum_ar += ar;
             sum_ne += ne;
             sum_ho += ho;
             sum_he += he;
@@ -450,17 +656,21 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
             n_ind: pop_ind_cnt[p],
             n_mean: (n_acc * inv_l * 100.0).round() / 100.0,
             na: (na * 1000.0).round() / 1000.0,
+            ar: (ar * 1000.0).round() / 1000.0,
             ne: (ne * 1000.0).round() / 1000.0,
             ho: (ho * 1000.0).round() / 1000.0,
             he: (he * 1000.0).round() / 1000.0,
             uhe: (uhe * 1000.0).round() / 1000.0,
             fis: (fis * 1000.0).round() / 1000.0,
             private_alleles: priv_cnt,
+            hwe_tested_loci: hwe_tested,
+            hwe_sig_loci: hwe_sig,
         });
     }
 
-    // Fst pareado (estimador multilocus de Nei / Hudson ponderado entre pares) y Fst global
+    // Matrices pareadas: Gst de Nei (1973) y theta insesgado de Weir & Cockerham (1984)
     let mut pairwise_fst = vec![vec![0.0f64; n_pops]; n_pops];
+    let mut pairwise_fst_wc = vec![vec![0.0f64; n_pops]; n_pops];
     for p1 in 0..n_pops {
         for p2 in (p1 + 1)..n_pops {
             let mut num = 0.0;
@@ -491,10 +701,23 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
             };
             pairwise_fst[p1][p2] = fst;
             pairwise_fst[p2][p1] = fst;
+
+            let wc = (weir_cockerham_theta(
+                &[p1, p2],
+                n_loci,
+                &enc.n_alleles,
+                &pop_n_loci,
+                &pop_freqs,
+                &pop_het_allele,
+            ) * 10000.0)
+                .round()
+                / 10000.0;
+            pairwise_fst_wc[p1][p2] = wc;
+            pairwise_fst_wc[p2][p1] = wc;
         }
     }
 
-    // Fst global (1 - Hs/Ht promedio multilocus)
+    // Gst global de Nei y Fst global insesgado de Weir & Cockerham (1984)
     let mut hs_glob = 0.0;
     let mut ht_glob = 0.0;
     for l in 0..n_loci {
@@ -531,6 +754,17 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
     } else {
         0.0
     };
+    let all_pops: Vec<usize> = (0..n_pops).collect();
+    let global_fst_wc = (weir_cockerham_theta(
+        &all_pops,
+        n_loci,
+        &enc.n_alleles,
+        &pop_n_loci,
+        &pop_freqs,
+        &pop_het_allele,
+    ) * 10000.0)
+        .round()
+        / 10000.0;
 
     let vp = valid_pops.max(1) as f64;
     GeneticDiversitySummary {
@@ -539,20 +773,103 @@ pub fn compute_genetic_diversity(input: &GenotypeInput) -> GeneticDiversitySumma
         n_pops,
         marker_type: input.marker_type.clone(),
         missing_pct: (missing_pct * 100.0).round() / 100.0,
+        rarefaction_g_min: g_min,
         mean_na: ((sum_na / vp) * 1000.0).round() / 1000.0,
+        mean_ar: ((sum_ar / vp) * 1000.0).round() / 1000.0,
         mean_ne: ((sum_ne / vp) * 1000.0).round() / 1000.0,
         mean_ho: ((sum_ho / vp) * 1000.0).round() / 1000.0,
         mean_he: ((sum_he / vp) * 1000.0).round() / 1000.0,
         mean_fis: ((sum_fis / vp) * 1000.0).round() / 1000.0,
         global_fst,
+        global_fst_wc,
         populations: pop_rows,
         pairwise_fst,
+        pairwise_fst_wc,
     }
 }
 
 // ============================================================================
 // 2. GIBBS SAMPLER BAYESIANO (PRITCHARD 2000 / FALUSH 2003)
 // ============================================================================
+
+/// Tamaño muestral efectivo (ESS) mediante suma de autocorrelaciones positivas iniciales (Geyer 1992).
+fn compute_ess(samples: &[f64]) -> f64 {
+    let n = samples.len();
+    if n < 4 {
+        return n as f64;
+    }
+    let nf = n as f64;
+    let mean = samples.iter().sum::<f64>() / nf;
+    let var = samples.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / nf;
+    if var <= 1e-12 {
+        return nf;
+    }
+    let max_lag = (n / 2).min(60);
+    let mut rhos = Vec::with_capacity(max_lag);
+    for lag in 1..=max_lag {
+        let mut cov = 0.0;
+        for i in 0..(n - lag) {
+            cov += (samples[i] - mean) * (samples[i + lag] - mean);
+        }
+        rhos.push((cov / (nf * var)).clamp(-1.0, 1.0));
+    }
+    let mut tau = 1.0;
+    let mut m = 0usize;
+    while m + 1 < rhos.len() {
+        let pair_sum = rhos[m] + rhos[m + 1];
+        if pair_sum <= 0.0 {
+            break;
+        }
+        tau += 2.0 * pair_sum;
+        m += 2;
+    }
+    (nf / tau.max(1.0)).clamp(1.0, nf)
+}
+
+/// Estadístico de convergencia entre cadenas R-hat de Gelman-Rubin (PSRF).
+fn compute_gelman_rubin(chains: &[&[f64]]) -> Option<f64> {
+    let m = chains.len();
+    if m < 2 {
+        return None;
+    }
+    let n = chains.iter().map(|c| c.len()).min().unwrap_or(0);
+    if n < 6 {
+        return None;
+    }
+    let nf = n as f64;
+    let mf = m as f64;
+    let mut means = Vec::with_capacity(m);
+    let mut vars = Vec::with_capacity(m);
+    for c in chains {
+        let sl = &c[..n];
+        let mu = sl.iter().sum::<f64>() / nf;
+        let v = sl.iter().map(|&x| (x - mu).powi(2)).sum::<f64>() / (nf - 1.0);
+        means.push(mu);
+        vars.push(v);
+    }
+    let w = vars.iter().sum::<f64>() / mf;
+    let grand_mean = means.iter().sum::<f64>() / mf;
+    let b = (nf / (mf - 1.0)) * means.iter().map(|&mu| (mu - grand_mean).powi(2)).sum::<f64>();
+    if w <= 1e-12 {
+        return Some(if b <= 1e-12 { 1.0 } else { 9.999 });
+    }
+    let var_hat = ((nf - 1.0) / nf) * w + (1.0 / nf) * b;
+    let rhat = (var_hat / w).sqrt().max(1.0);
+    Some((rhat * 1000.0).round() / 1000.0)
+}
+
+/// Submuestrea uniformemente una serie a como máximo `max_len` puntos para serialización compacta.
+fn downsample_series(samples: &[f64], max_len: usize) -> Vec<f64> {
+    if samples.len() <= max_len {
+        return samples.iter().map(|&v| (v * 100.0).round() / 100.0).collect();
+    }
+    let mut out = Vec::with_capacity(max_len);
+    for i in 0..max_len {
+        let idx = (i * (samples.len() - 1)) / (max_len - 1);
+        out.push((samples[idx] * 100.0).round() / 100.0);
+    }
+    out
+}
 
 pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResult {
     let enc = encode_genotypes(input);
@@ -575,13 +892,11 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
 
     // Q[i * k + c]
     let mut q = vec![1.0 / (k as f64); n_ind * k];
-    // Inicialización aleatoria ligeramente asimétrica para romper simetría desde el inicio
     if k > 1 {
-        let mut init_p = vec![1.0f64; k];
+        let init_p = vec![1.0f64; k];
         for i in 0..n_ind {
             sample_dirichlet(&init_p, &mut q[i * k..(i + 1) * k], &mut rng);
         }
-        let _ = &mut init_p;
     }
 
     // P[c * total_alleles_sum + locus_offset[l] + allele]
@@ -615,8 +930,21 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
 
     let mut alpha = cfg.alpha_init.clamp(0.02, 10.0);
     let lambda = cfg.lambda.clamp(0.1, 5.0);
-    // Parámetros de deriva F_k para el modelo de frecuencias alélicas correlacionadas (Falush 2003)
-    let mut f_vec = vec![0.15f64; k];
+    // Parámetros de deriva F_k para frecuencias alélicas correlacionadas (Falush 2003: mean=0.01, sd=0.05)
+    let mut f_vec = vec![0.06f64; k];
+
+    // Modelo LOCPRIOR opcional (Hubisz et al. 2009): alpha_{p,c} específico por población con hiperparámetro r
+    let use_locprior = cfg.locprior && k > 1 && n_pops > 1;
+    let mut alpha_pop = vec![alpha; n_pops * k];
+    let mut loc_r = 1.0f64;
+    let mut loc_r_sum = 0.0f64;
+    let mut pop_members: Vec<Vec<usize>> = vec![Vec::new(); n_pops];
+    if use_locprior {
+        for i in 0..n_ind {
+            let p = enc.pop_indices.get(i).copied().unwrap_or(0).min(n_pops - 1);
+            pop_members[p].push(i);
+        }
+    }
 
     // Buffers reutilizables (cero asignaciones dentro del bucle caliente MCMC)
     let mut ind_counts = vec![0u32; n_ind * k];
@@ -628,6 +956,7 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
     let thin = cfg.thin.max(1);
     let trace_step = (total_iters / 60).max(1);
     let mut trace: Vec<[f64; 2]> = Vec::with_capacity(64);
+    let mut post_ll_all: Vec<f64> = Vec::with_capacity((cfg.mcmc_reps / thin).max(16));
 
     let mut n_saved = 0usize;
     let mut ln_l_sum = 0.0f64;
@@ -635,7 +964,6 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
     let mut alpha_sum = 0.0f64;
     let mut f_sums = vec![0.0f64; k];
 
-    // Pre-evaluar función auxiliar de log-verosimilitud exacta del genotipo dado (Q, P)
     let compute_log_like = |q_ref: &[f64], p_ref: &[f64]| -> f64 {
         let mut ll = 0.0f64;
         for i in 0..n_ind {
@@ -662,14 +990,11 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
     };
 
     for iter in 0..total_iters {
-        // --------------------------------------------------------------------
-        // PASO 1: Muestrear asignaciones latentes Z_{i,l,a} y acumular conteos
-        // --------------------------------------------------------------------
+        // PASO 1: Muestrear asignaciones latentes Z_{i,l,a}
         ind_counts.fill(0);
         allele_counts.fill(0);
 
         if k == 1 {
-            // Caso K=1 determinista (no requiere muestreo categórico)
             for i in 0..n_ind {
                 let ind_base = i * n_loci * ploidy;
                 for l in 0..n_loci {
@@ -725,26 +1050,34 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
             }
         }
 
-        // --------------------------------------------------------------------
-        // PASO 2: Actualizar proporciones de ancestría Q_i ~ Dir(alpha + n_i)
-        // --------------------------------------------------------------------
+        // PASO 2: Actualizar Q_i ~ Dir(alpha + n_i) o Dir(alpha_{pop(i)} + n_i) si LOCPRIOR
         if k > 1 {
-            for i in 0..n_ind {
-                let ic_base = i * k;
-                for c in 0..k {
-                    tmp_dir[c] = alpha + ind_counts[ic_base + c] as f64;
+            if use_locprior {
+                for i in 0..n_ind {
+                    let p = enc.pop_indices.get(i).copied().unwrap_or(0).min(n_pops - 1);
+                    let ic_base = i * k;
+                    let ap_base = p * k;
+                    for c in 0..k {
+                        tmp_dir[c] = alpha_pop[ap_base + c] + ind_counts[ic_base + c] as f64;
+                    }
+                    sample_dirichlet(&tmp_dir[..k], &mut q[i * k..(i + 1) * k], &mut rng);
                 }
-                sample_dirichlet(&tmp_dir[..k], &mut q[i * k..(i + 1) * k], &mut rng);
+            } else {
+                for i in 0..n_ind {
+                    let ic_base = i * k;
+                    for c in 0..k {
+                        tmp_dir[c] = alpha + ind_counts[ic_base + c] as f64;
+                    }
+                    sample_dirichlet(&tmp_dir[..k], &mut q[i * k..(i + 1) * k], &mut rng);
+                }
             }
         }
 
-        // --------------------------------------------------------------------
         // PASO 3: Actualizar frecuencias alélicas P_{k,l}
-        // --------------------------------------------------------------------
         for c in 0..k {
             let tau_c = if cfg.correlated_freqs && k > 1 {
-                let fk = f_vec[c].clamp(0.005, 0.95);
-                ((1.0 - fk) / fk).clamp(0.05, 200.0)
+                let fk = f_vec[c].clamp(0.001, 0.95);
+                ((1.0 - fk) / fk).clamp(0.05, 1000.0)
             } else {
                 0.0
             };
@@ -754,7 +1087,7 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
                 let jl = enc.n_alleles[l];
                 if cfg.correlated_freqs && k > 1 {
                     for j in 0..jl {
-                        let prior_j = (tau_c * p_anc[off + j]).max(1e-3);
+                        let prior_j = (tau_c * p_anc[off + j]).max(1e-4);
                         tmp_dir[j] = prior_j + allele_counts[c_off + off + j] as f64;
                     }
                 } else {
@@ -767,39 +1100,99 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
             }
         }
 
-        // --------------------------------------------------------------------
-        // PASO 4: Actualizar hiperparámetro alpha (Metropolis-Hastings)
-        // --------------------------------------------------------------------
+        // PASO 4: Actualizar hiperparámetro alpha (y alpha_{p,c}, r bajo LOCPRIOR)
         if k > 1 && iter % 2 == 0 {
-            let prop = alpha + sample_normal(&mut rng) * 0.05;
-            if prop > 0.01 && prop < 10.0 {
-                let sum_log_q: f64 = q.iter().map(|&v| v.max(1e-12).ln()).sum();
-                let nf = n_ind as f64;
-                let kf = k as f64;
-                let cur_lp = nf * (lgamma(kf * alpha) - kf * lgamma(alpha)) + (alpha - 1.0) * sum_log_q;
-                let new_lp = nf * (lgamma(kf * prop) - kf * lgamma(prop)) + (prop - 1.0) * sum_log_q;
-                if new_lp >= cur_lp || rng.gen::<f64>().ln() < (new_lp - cur_lp) {
-                    alpha = prop;
+            if use_locprior {
+                // 4a. Actualizar cada alpha_{p,c} con prior Gamma(r * alpha, r) (Hubisz et al. 2009)
+                let shape_g = (loc_r * alpha).max(0.05);
+                for p in 0..n_pops {
+                    let mems = &pop_members[p];
+                    if mems.is_empty() {
+                        continue;
+                    }
+                    let npf = mems.len() as f64;
+                    let ap_base = p * k;
+                    let mut sum_a: f64 = alpha_pop[ap_base..ap_base + k].iter().sum();
+                    for c in 0..k {
+                        let a_cur = alpha_pop[ap_base + c];
+                        let a_prop = a_cur + sample_normal(&mut rng) * 0.08;
+                        if a_prop > 0.01 && a_prop < 10.0 {
+                            let mut sum_log_qc = 0.0;
+                            for &i in mems {
+                                sum_log_qc += q[i * k + c].max(1e-12).ln();
+                            }
+                            let sum_a_prop = sum_a - a_cur + a_prop;
+                            let lp_cur = npf * (lgamma(sum_a) - lgamma(a_cur))
+                                + (a_cur - 1.0) * sum_log_qc
+                                + (shape_g - 1.0) * a_cur.ln()
+                                - loc_r * a_cur;
+                            let lp_prop = npf * (lgamma(sum_a_prop) - lgamma(a_prop))
+                                + (a_prop - 1.0) * sum_log_qc
+                                + (shape_g - 1.0) * a_prop.ln()
+                                - loc_r * a_prop;
+                            if lp_prop >= lp_cur || rng.gen::<f64>().ln() < (lp_prop - lp_cur) {
+                                alpha_pop[ap_base + c] = a_prop;
+                                sum_a = sum_a_prop;
+                            }
+                        }
+                    }
+                }
+                // 4b. Actualizar hiperparámetro global alpha y concentración r
+                let alpha_prop = alpha + sample_normal(&mut rng) * 0.05;
+                if alpha_prop > 0.02 && alpha_prop < 10.0 {
+                    let s_cur = (loc_r * alpha).max(0.05);
+                    let s_prop = (loc_r * alpha_prop).max(0.05);
+                    let mut lp_c = 0.0;
+                    let mut lp_p = 0.0;
+                    for &ap in &alpha_pop {
+                        lp_c += s_cur * loc_r.ln() - lgamma(s_cur) + (s_cur - 1.0) * ap.ln();
+                        lp_p += s_prop * loc_r.ln() - lgamma(s_prop) + (s_prop - 1.0) * ap.ln();
+                    }
+                    if lp_p >= lp_c || rng.gen::<f64>().ln() < (lp_p - lp_c) {
+                        alpha = alpha_prop;
+                    }
+                }
+                let r_prop = loc_r + sample_normal(&mut rng) * 0.25;
+                if r_prop > 0.05 && r_prop < 25.0 {
+                    let s_cur = (loc_r * alpha).max(0.05);
+                    let s_prop = (r_prop * alpha).max(0.05);
+                    let mut lp_c = 0.0;
+                    let mut lp_p = 0.0;
+                    for &ap in &alpha_pop {
+                        lp_c += s_cur * loc_r.ln() - lgamma(s_cur) + (s_cur - 1.0) * ap.ln() - loc_r * ap;
+                        lp_p += s_prop * r_prop.ln() - lgamma(s_prop) + (s_prop - 1.0) * ap.ln() - r_prop * ap;
+                    }
+                    if lp_p >= lp_c || rng.gen::<f64>().ln() < (lp_p - lp_c) {
+                        loc_r = r_prop;
+                    }
+                }
+            } else {
+                let prop = alpha + sample_normal(&mut rng) * 0.05;
+                if prop > 0.01 && prop < 10.0 {
+                    let sum_log_q: f64 = q.iter().map(|&v| v.max(1e-12).ln()).sum();
+                    let nf = n_ind as f64;
+                    let kf = k as f64;
+                    let cur_lp = nf * (lgamma(kf * alpha) - kf * lgamma(alpha)) + (alpha - 1.0) * sum_log_q;
+                    let new_lp = nf * (lgamma(kf * prop) - kf * lgamma(prop)) + (prop - 1.0) * sum_log_q;
+                    if new_lp >= cur_lp || rng.gen::<f64>().ln() < (new_lp - cur_lp) {
+                        alpha = prop;
+                    }
                 }
             }
         }
 
-        // --------------------------------------------------------------------
-        // PASO 5: Actualizar F_k y p_A mediante verosimilitud marginal exacta
-        // Dirichlet-Multinomial (integrando P analíticamente, Falush 2003)
-        // --------------------------------------------------------------------
+        // PASO 5: Actualizar F_k y p_A mediante verosimilitud marginal exacta Dirichlet-Multinomial (Falush 2003)
+        // Prior estándar STRUCTURE 2.3.4: Gamma(mean=0.01, sd=0.05) => shape=0.04, rate=4.0
         if cfg.correlated_freqs && k > 1 && iter % 5 == 0 {
-            // 5a. Actualizar F_k con propuesta en escala logit/normal y prior suave (media ~0.10)
             for c in 0..k {
                 let f_cur = f_vec[c];
                 let f_prop = f_cur + sample_normal(&mut rng) * 0.04;
-                if f_prop > 0.005 && f_prop < 0.95 {
-                    let tau_cur = ((1.0 - f_cur) / f_cur).clamp(0.05, 200.0);
-                    let tau_prop = ((1.0 - f_prop) / f_prop).clamp(0.05, 200.0);
+                if f_prop > 0.001 && f_prop < 0.95 {
+                    let tau_cur = ((1.0 - f_cur) / f_cur).clamp(0.05, 1000.0);
+                    let tau_prop = ((1.0 - f_prop) / f_prop).clamp(0.05, 1000.0);
                     let c_off = c * total_alleles_sum;
-                    // Prior Gamma suave en F_k (shape=1.0, rate=4.0 -> sin polo infinito en 0)
-                    let mut lp_cur = -4.0 * f_cur;
-                    let mut lp_prop = -4.0 * f_prop;
+                    let mut lp_cur = -0.96 * f_cur.ln() - 4.0 * f_cur;
+                    let mut lp_prop = -0.96 * f_prop.ln() - 4.0 * f_prop;
                     for l in 0..n_loci {
                         let off = locus_offset[l];
                         let jl = enc.n_alleles[l];
@@ -828,7 +1221,6 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
                 }
             }
 
-            // 5b. Actualizar p_{A,l} mediante verosimilitud marginal Dirichlet-Multinomial
             for l in 0..n_loci {
                 let jl = enc.n_alleles[l];
                 if jl < 2 {
@@ -847,8 +1239,8 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
                     let mut lp_cur = (lambda - 1.0) * (p_anc[off + j1].ln() + p_anc[off + j2].ln());
                     let mut lp_prop = (lambda - 1.0) * (v1.ln() + v2.ln());
                     for c in 0..k {
-                        let fk = f_vec[c].clamp(0.005, 0.95);
-                        let tau_c = ((1.0 - fk) / fk).clamp(0.05, 200.0);
+                        let fk = f_vec[c].clamp(0.001, 0.95);
+                        let tau_c = ((1.0 - fk) / fk).clamp(0.05, 1000.0);
                         let c_off = c * total_alleles_sum;
                         let m1 = allele_counts[c_off + off + j1] as f64;
                         let m2 = allele_counts[c_off + off + j2] as f64;
@@ -873,9 +1265,7 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
             }
         }
 
-        // --------------------------------------------------------------------
         // PASO 6: Registro post burn-in y traza de convergencia
-        // --------------------------------------------------------------------
         let is_post = iter >= cfg.burnin;
         let record_trace = iter % trace_step == 0 || iter + 1 == total_iters;
         let record_sample = is_post && ((iter - cfg.burnin) % thin == 0);
@@ -889,7 +1279,11 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
                 n_saved += 1;
                 ln_l_sum += ll;
                 ln_l_sq_sum += ll * ll;
+                post_ll_all.push(ll);
                 alpha_sum += alpha;
+                if use_locprior {
+                    loc_r_sum += loc_r;
+                }
                 for c in 0..k {
                     f_sums[c] += f_vec[c];
                 }
@@ -903,8 +1297,9 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
     let ns = n_saved.max(1) as f64;
     let mean_ln = ln_l_sum / ns;
     let var_ln = ((ln_l_sq_sum / ns) - mean_ln * mean_ln).max(0.0);
-    // Estimador estándar de STRUCTURE (Pritchard et al. 2000, Ec. A12)
     let est_lnpd = mean_ln - 0.5 * var_ln;
+    let ess = (compute_ess(&post_ll_all) * 10.0).round() / 10.0;
+    let post_ln_l_samples = downsample_series(&post_ll_all, 120);
 
     let mut q_ind = vec![0.0f64; n_ind * k];
     for i in 0..n_ind {
@@ -921,7 +1316,6 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
         }
     }
 
-    // Promedio poblacional Q_pop
     let mut q_pop = vec![0.0f64; n_pops * k];
     let mut pop_cnt = vec![0usize; n_pops];
     for i in 0..n_ind {
@@ -948,6 +1342,13 @@ pub fn run_bayesian_mcmc(input: &GenotypeInput, cfg: &McmcConfig) -> McmcRunResu
         var_ln_like: (var_ln * 100.0).round() / 100.0,
         alpha_mean: ((alpha_sum / ns) * 10000.0).round() / 10000.0,
         f_means: f_sums.iter().map(|&s| ((s / ns) * 10000.0).round() / 10000.0).collect(),
+        locprior_r_mean: if use_locprior {
+            Some(((loc_r_sum / ns) * 1000.0).round() / 1000.0)
+        } else {
+            None
+        },
+        ess_ln_like: ess,
+        post_ln_l_samples,
         q_ind,
         q_pop,
         trace,
@@ -1090,6 +1491,9 @@ pub fn run_fast_em(input: &GenotypeInput, k_in: usize, max_iters: usize, seed: u
         var_ln_like: 0.0,
         alpha_mean: 1.0,
         f_means: vec![0.0; k],
+        locprior_r_mean: None,
+        ess_ln_like: 0.0,
+        post_ln_l_samples: vec![],
         q_ind: q,
         q_pop,
         trace,
@@ -1166,6 +1570,137 @@ pub fn hungarian_min_cost(cost: &[Vec<f64>]) -> Vec<usize> {
     ans
 }
 
+fn median_f64(vals: &mut [f64]) -> f64 {
+    if vals.is_empty() {
+        return 0.0;
+    }
+    vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let m = vals.len();
+    if m % 2 == 1 {
+        vals[m / 2]
+    } else {
+        0.5 * (vals[m / 2 - 1] + vals[m / 2])
+    }
+}
+
+/// Calcula los 4 estimadores supervisados de Puechmaille (2016) (MedMedK, MedMeanK, MaxMedK, MaxMeanK)
+/// para umbrales estándar t in {0.5, 0.6, 0.7, 0.8}, robustos ante muestreo desbalanceado y compatibles con K=1.
+fn compute_puechmaille_estimators(
+    by_k: &HashMap<usize, Vec<&McmcRunResult>>,
+    ks: &[usize],
+    n_pops: usize,
+    pop_indices: &[usize],
+) -> Vec<PuechmailleThresholdRow> {
+    let thresholds = [0.5, 0.6, 0.7, 0.8];
+    let n_ind = pop_indices.len();
+    let mut pop_members: Vec<Vec<usize>> = vec![Vec::new(); n_pops];
+    for (i, &p) in pop_indices.iter().enumerate() {
+        if p < n_pops {
+            pop_members[p].push(i);
+        }
+    }
+
+    thresholds
+        .iter()
+        .map(|&thr| {
+            let mut best_med_med = 1usize;
+            let mut best_med_mean = 1usize;
+            let mut best_max_med = 1usize;
+            let mut best_max_mean = 1usize;
+
+            for &k in ks {
+                let rs = &by_k[&k];
+                let mut counts_med: Vec<f64> = Vec::with_capacity(rs.len());
+                let mut counts_mean: Vec<f64> = Vec::with_capacity(rs.len());
+
+                for r in rs {
+                    if r.q_ind.len() != n_ind * k {
+                        continue;
+                    }
+                    let mut c_med = 0usize;
+                    let mut c_mean = 0usize;
+                    for c in 0..k {
+                        let mut hit_med = false;
+                        let mut hit_mean = false;
+                        for mems in &pop_members {
+                            if mems.is_empty() {
+                                continue;
+                            }
+                            let mut vals: Vec<f64> = mems.iter().map(|&i| r.q_ind[i * k + c]).collect();
+                            let mu = vals.iter().sum::<f64>() / vals.len() as f64;
+                            let med = median_f64(&mut vals);
+                            if med >= thr {
+                                hit_med = true;
+                            }
+                            if mu >= thr {
+                                hit_mean = true;
+                            }
+                            if hit_med && hit_mean {
+                                break;
+                            }
+                        }
+                        if hit_med {
+                            c_med += 1;
+                        }
+                        if hit_mean {
+                            c_mean += 1;
+                        }
+                    }
+                    counts_med.push(c_med as f64);
+                    counts_mean.push(c_mean as f64);
+                }
+
+                if !counts_med.is_empty() {
+                    let mm = median_f64(&mut counts_med).round() as usize;
+                    let mx = counts_med.iter().copied().fold(0.0f64, f64::max).round() as usize;
+                    best_med_med = best_med_med.max(mm);
+                    best_max_med = best_max_med.max(mx);
+                }
+                if !counts_mean.is_empty() {
+                    let mm = median_f64(&mut counts_mean).round() as usize;
+                    let mx = counts_mean.iter().copied().fold(0.0f64, f64::max).round() as usize;
+                    best_med_mean = best_med_mean.max(mm);
+                    best_max_mean = best_max_mean.max(mx);
+                }
+            }
+
+            PuechmailleThresholdRow {
+                threshold: thr,
+                med_med_k: best_med_med.max(1),
+                med_mean_k: best_med_mean.max(1),
+                max_med_k: best_max_med.max(1),
+                max_mean_k: best_max_mean.max(1),
+            }
+        })
+        .collect()
+}
+
+/// Similitud óptima (1 - L1 medio) y permutación Húngara entre dos matrices Q de tamaño n_ind x k.
+fn align_q_pair(q_ref: &[f64], q_other: &[f64], n_ind: usize, k: usize) -> (f64, Vec<usize>) {
+    if k <= 1 {
+        return (1.0, vec![0]);
+    }
+    let mut cost = vec![vec![0.0f64; k]; k];
+    for a in 0..k {
+        for b in 0..k {
+            let mut diff = 0.0;
+            for i in 0..n_ind {
+                diff += (q_ref[i * k + a] - q_other[i * k + b]).abs();
+            }
+            cost[a][b] = diff / n_ind.max(1) as f64;
+        }
+    }
+    let perm = hungarian_min_cost(&cost);
+    let mut l1 = 0.0;
+    for i in 0..n_ind {
+        for a in 0..k {
+            l1 += (q_ref[i * k + a] - q_other[i * k + perm[a]]).abs();
+        }
+    }
+    let sim = (1.0 - l1 / (n_ind * k).max(1) as f64).clamp(0.0, 1.0);
+    (sim, perm)
+}
+
 pub fn compute_evanno_and_consensus(
     runs: &[McmcRunResult],
     pop_names: &[String],
@@ -1173,7 +1708,7 @@ pub fn compute_evanno_and_consensus(
     pop_lats: &[f64],
     selected_k: usize,
 ) -> ConsensusResult {
-    // 1. Agrupar por K y calcular Evanno et al. (2005)
+    // 1. Agrupar por K y calcular Evanno (2005), Pritchard P(K|D), R-hat y ESS
     let mut by_k: HashMap<usize, Vec<&McmcRunResult>> = HashMap::new();
     for r in runs {
         by_k.entry(r.k).or_default().push(r);
@@ -1201,6 +1736,18 @@ pub fn compute_evanno_and_consensus(
             } else {
                 None
             };
+            let chains: Vec<&[f64]> = rs
+                .iter()
+                .filter(|r| r.post_ln_l_samples.len() >= 6)
+                .map(|r| r.post_ln_l_samples.as_slice())
+                .collect();
+            let rhat = compute_gelman_rubin(&chains);
+            let ess_vals: Vec<f64> = rs.iter().map(|r| r.ess_ln_like).filter(|&v| v > 0.0).collect();
+            let mean_ess = if !ess_vals.is_empty() {
+                Some(((ess_vals.iter().sum::<f64>() / ess_vals.len() as f64) * 10.0).round() / 10.0)
+            } else {
+                None
+            };
             EvannoRow {
                 k,
                 n_reps: n,
@@ -1210,9 +1757,26 @@ pub fn compute_evanno_and_consensus(
                 l_prime: None,
                 abs_l_double_prime: None,
                 delta_k: None,
+                pritchard_prob: 0.0,
+                rhat_ln_like: rhat,
+                mean_ess_ln_like: mean_ess,
             }
         })
         .collect();
+
+    // Probabilidad posterior aproximada de Pritchard P(K | D) via softmax estable sobre mean_lnpd
+    let max_mean_lnpd = evanno
+        .iter()
+        .map(|e| e.mean_lnpd)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let exp_weights: Vec<f64> = evanno
+        .iter()
+        .map(|e| (e.mean_lnpd - max_mean_lnpd).max(-700.0).exp())
+        .collect();
+    let exp_sum: f64 = exp_weights.iter().sum::<f64>().max(1e-300);
+    for (e, w) in evanno.iter_mut().zip(exp_weights.iter()) {
+        e.pritchard_prob = ((w / exp_sum) * 10000.0).round() / 10000.0;
+    }
 
     for i in 1..evanno.len() {
         if evanno[i].k == evanno[i - 1].k + 1 {
@@ -1232,20 +1796,70 @@ pub fn compute_evanno_and_consensus(
         }
     }
 
-    // K sugerido por máximo Delta K (o máximo mean_lnpd con K>=2 si no hay Delta K)
-    let suggested_k = evanno
+    let n_ind = pop_indices.len();
+    let n_pops = pop_names.len().max(1);
+
+    // 2. Estimadores de Puechmaille (2016) y diagnóstico explícito de K=1 (panmixia)
+    // Nota metodológica (Puechmaille 2016): en panmixia con K=2, fluctuaciones aleatorias en torno a 0.50
+    // pueden cruzar t=0.50; por ello la prueba de panmixia combina P(K=1|D) y MedMedK(t=0.6).
+    let puechmaille = compute_puechmaille_estimators(&by_k, &ks, n_pops, pop_indices);
+    let medmed_05 = puechmaille.first().map(|p| p.med_med_k).unwrap_or(1);
+    let medmed_06 = puechmaille.get(1).map(|p| p.med_med_k).unwrap_or(medmed_05);
+
+    let k1_row = evanno.iter().find(|e| e.k == 1);
+    let best_pritchard_k = evanno
         .iter()
-        .filter_map(|e| e.delta_k.map(|dk| (e.k, dk)))
-        .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-        .map(|(k, _)| k)
-        .unwrap_or_else(|| {
-            evanno
-                .iter()
-                .filter(|e| e.k >= 2)
-                .max_by(|a, b| a.mean_lnpd.partial_cmp(&b.mean_lnpd).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|e| e.k)
-                .unwrap_or(*ks.first().unwrap_or(&2))
-        });
+        .max_by(|a, b| a.mean_lnpd.partial_cmp(&b.mean_lnpd).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|e| e.k)
+        .unwrap_or(1);
+    let is_panmictic = best_pritchard_k == 1 && medmed_06 == 1;
+    let suggested_k_puechmaille = if is_panmictic { 1 } else { medmed_05 };
+
+    let (k1_diagnostic, k1_code) = if let Some(r1) = k1_row {
+        if is_panmictic {
+            (
+                format!(
+                    "Panmixia respaldada (K=1): P(K=1|D)={:.3}, MedMedK(0.6)={} (MedMedK(0.5)={}). Evanno Delta K no evalúa K=1; priorizar ln P(D) y Puechmaille.",
+                    r1.pritchard_prob, medmed_06, medmed_05
+                ),
+                "PANMIXIA".to_string(),
+            )
+        } else {
+            (
+                format!(
+                    "Estructura poblacional respaldada sobre K=1: P(K=1|D)={:.3}, K máximo ln P(D)={}, MedMedK(0.5)={}, MedMedK(0.6)={}.",
+                    r1.pritchard_prob, best_pritchard_k, medmed_05, medmed_06
+                ),
+                "STRUCTURE".to_string(),
+            )
+        }
+    } else {
+        (
+            format!(
+                "K=1 no evaluado en la grilla; MedMedK(0.5)={}, MedMedK(0.6)={}. Incluya K=1 para descartar panmixia.",
+                medmed_05, medmed_06
+            ),
+            "K1_NOT_EVALUATED".to_string(),
+        )
+    };
+
+    // K sugerido por Evanno Delta K (o K=1 si panmixia está respaldada por Pritchard y Puechmaille t=0.6)
+    let suggested_k = if is_panmictic {
+        1
+    } else {
+        evanno
+            .iter()
+            .filter_map(|e| e.delta_k.map(|dk| (e.k, dk)))
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(k, _)| k)
+            .unwrap_or_else(|| {
+                if suggested_k_puechmaille >= 1 && by_k.contains_key(&suggested_k_puechmaille) {
+                    suggested_k_puechmaille
+                } else {
+                    best_pritchard_k
+                }
+            })
+    };
 
     let k_active = if selected_k > 0 && by_k.contains_key(&selected_k) {
         selected_k
@@ -1253,7 +1867,11 @@ pub fn compute_evanno_and_consensus(
         suggested_k
     };
 
-    // 2. Consenso CLUMPP para k_active
+    let active_ev_row = evanno.iter().find(|e| e.k == k_active);
+    let rhat_active_k = active_ev_row.and_then(|e| e.rhat_ln_like);
+    let mean_ess_active_k = active_ev_row.and_then(|e| e.mean_ess_ln_like);
+
+    // 3. Detección de multimodalidad (estilo pong / CLUMPAK) + consenso exclusivo del Modo Mayor
     let mut rs_k = by_k.get(&k_active).cloned().unwrap_or_default();
     rs_k.sort_by(|a, b| {
         b.est_ln_prob_data
@@ -1261,48 +1879,121 @@ pub fn compute_evanno_and_consensus(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 
-    let n_ind = pop_indices.len();
-    let n_pops = pop_names.len().max(1);
+    let total_reps_for_k = rs_k.len();
     if rs_k.is_empty() {
         return ConsensusResult {
             k: k_active,
             n_reps_used: 0,
+            total_reps_for_k: 0,
+            major_mode_reps: 0,
+            n_modes: 0,
+            modes: vec![],
             clumpp_similarity: 1.0,
+            rhat_active_k,
+            mean_ess_active_k,
             q_ind: vec![],
             populations: vec![],
             evanno,
+            puechmaille,
             suggested_k,
+            suggested_k_puechmaille,
+            k1_diagnostic,
+            k1_code,
         };
     }
 
-    let ref_run = rs_k[0];
+    // Construir matriz de similitud pareada entre réplicas y agrupar modos (umbral S >= 0.90)
+    let m_reps = rs_k.len();
+    let mode_threshold = 0.90f64;
+    let mut sim_mat = vec![vec![1.0f64; m_reps]; m_reps];
+    for a in 0..m_reps {
+        for b in (a + 1)..m_reps {
+            let s = if rs_k[a].q_ind.len() == n_ind * k_active && rs_k[b].q_ind.len() == n_ind * k_active {
+                align_q_pair(&rs_k[a].q_ind, &rs_k[b].q_ind, n_ind, k_active).0
+            } else {
+                0.0
+            };
+            sim_mat[a][b] = s;
+            sim_mat[b][a] = s;
+        }
+    }
+
+    let mut visited = vec![false; m_reps];
+    let mut raw_modes: Vec<Vec<usize>> = Vec::new();
+    for start in 0..m_reps {
+        if visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        let mut comp = Vec::new();
+        let mut stack = vec![start];
+        while let Some(u) = stack.pop() {
+            comp.push(u);
+            for v in 0..m_reps {
+                if !visited[v] && sim_mat[u][v] >= mode_threshold {
+                    visited[v] = true;
+                    stack.push(v);
+                }
+            }
+        }
+        comp.sort_unstable();
+        raw_modes.push(comp);
+    }
+
+    // Ordenar modos por tamaño (mayor número de réplicas primero; desempate por ln P(D) medio)
+    raw_modes.sort_by(|a, b| {
+        let cmp_len = b.len().cmp(&a.len());
+        if cmp_len != std::cmp::Ordering::Equal {
+            return cmp_len;
+        }
+        let ma = a.iter().map(|&idx| rs_k[idx].est_ln_prob_data).sum::<f64>() / a.len() as f64;
+        let mb = b.iter().map(|&idx| rs_k[idx].est_ln_prob_data).sum::<f64>() / b.len() as f64;
+        mb.partial_cmp(&ma).unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let modes: Vec<ClusterModeSummary> = raw_modes
+        .iter()
+        .enumerate()
+        .map(|(m_idx, idxs)| {
+            let mean_ln = idxs.iter().map(|&i| rs_k[i].est_ln_prob_data).sum::<f64>() / idxs.len() as f64;
+            let mut pair_sum = 0.0;
+            let mut pair_cnt = 0usize;
+            for a in 0..idxs.len() {
+                for b in (a + 1)..idxs.len() {
+                    pair_sum += sim_mat[idxs[a]][idxs[b]];
+                    pair_cnt += 1;
+                }
+            }
+            let within_sim = if pair_cnt > 0 { pair_sum / pair_cnt as f64 } else { 1.0 };
+            ClusterModeSummary {
+                mode_id: m_idx + 1,
+                n_reps: idxs.len(),
+                replicate_ids: idxs.iter().map(|&i| rs_k[i].replicate_id).collect(),
+                mean_lnpd: (mean_ln * 100.0).round() / 100.0,
+                within_similarity: (within_sim * 10000.0).round() / 10000.0,
+                is_major: m_idx == 0,
+            }
+        })
+        .collect();
+
+    // Promediar ÚNICAMENTE las réplicas del Modo Mayor (evita mezclar modos biológicamente distintos)
+    let major_indices = &raw_modes[0];
+    let ref_run = rs_k[major_indices[0]];
     let mut q_ind_acc = ref_run.q_ind.clone();
     let mut sims: Vec<f64> = Vec::new();
 
-    for r in rs_k.iter().skip(1) {
+    for &r_idx in major_indices.iter().skip(1) {
+        let r = rs_k[r_idx];
         if r.q_ind.len() != ref_run.q_ind.len() {
             continue;
         }
-        let mut cost = vec![vec![0.0f64; k_active]; k_active];
-        for a in 0..k_active {
-            for b in 0..k_active {
-                let mut diff = 0.0;
-                for i in 0..n_ind {
-                    diff += (ref_run.q_ind[i * k_active + a] - r.q_ind[i * k_active + b]).abs();
-                }
-                cost[a][b] = diff / n_ind.max(1) as f64;
-            }
-        }
-        let perm = hungarian_min_cost(&cost);
-        let mut l1_sum = 0.0;
+        let (sim, perm) = align_q_pair(&ref_run.q_ind, &r.q_ind, n_ind, k_active);
         for i in 0..n_ind {
             for a in 0..k_active {
-                let val = r.q_ind[i * k_active + perm[a]];
-                q_ind_acc[i * k_active + a] += val;
-                l1_sum += (ref_run.q_ind[i * k_active + a] - val).abs();
+                q_ind_acc[i * k_active + a] += r.q_ind[i * k_active + perm[a]];
             }
         }
-        sims.push(1.0 - l1_sum / (n_ind * k_active).max(1) as f64);
+        sims.push(sim);
     }
 
     let n_used = 1 + sims.len();
@@ -1339,21 +2030,25 @@ pub fn compute_evanno_and_consensus(
         }
     }
 
-    // 3. Reordenar clústeres de Norte a Sur por latitud media ponderada por Q_pop
+    // 4. Reordenar clústeres por latitud real (Norte a Sur) sin respaldo geográfico fijo a Chile
+    let has_real_lats = pop_lats.iter().any(|v| v.is_finite());
     let mut cluster_order: Vec<(usize, f64)> = (0..k_active)
         .map(|c| {
-            let mut w_lat = 0.0;
+            let mut w_coord = 0.0;
             let mut w_sum = 0.0;
             for p in 0..n_pops {
-                let lat = pop_lats.get(p).copied().unwrap_or(-37.0 - p as f64 * 0.1);
-                w_lat += q_pop_raw[p][c] * lat;
+                let lat = if has_real_lats {
+                    pop_lats.get(p).copied().filter(|v| v.is_finite()).unwrap_or(-(p as f64))
+                } else {
+                    -(p as f64)
+                };
+                w_coord += q_pop_raw[p][c] * lat;
                 w_sum += q_pop_raw[p][c];
             }
-            let mean_lat = if w_sum > 1e-9 { w_lat / w_sum } else { -40.0 };
-            (c, mean_lat)
+            let mean_coord = if w_sum > 1e-9 { w_coord / w_sum } else { f64::NEG_INFINITY };
+            (c, mean_coord)
         })
         .collect();
-    // Más al norte = latitud mayor (menos negativa en hemisferio sur)
     cluster_order.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     let ord_idx: Vec<usize> = cluster_order.iter().map(|&(c, _)| c).collect();
 
@@ -1382,10 +2077,10 @@ pub fn compute_evanno_and_consensus(
                 hq -= v * v.ln();
             }
         }
-        let estado = if q_max >= 0.80 {
-            "Pura".to_string()
+        let (estado, admixture_code) = if q_max >= 0.80 {
+            ("Pura".to_string(), "PURE".to_string())
         } else {
-            "Mezcla / transición".to_string()
+            ("Mezcla / transición".to_string(), "ADMIXED".to_string())
         };
         populations.push(PopConsensusRow {
             pop_index: p,
@@ -1399,6 +2094,7 @@ pub fn compute_evanno_and_consensus(
             q_max: (q_max * 1000.0).round() / 1000.0,
             entropy_q: (hq * 1000.0).round() / 1000.0,
             estado_mezcla: estado,
+            admixture_code,
         });
     }
 
@@ -1411,10 +2107,20 @@ pub fn compute_evanno_and_consensus(
     ConsensusResult {
         k: k_active,
         n_reps_used: n_used,
+        total_reps_for_k,
+        major_mode_reps: major_indices.len(),
+        n_modes: modes.len(),
+        modes,
         clumpp_similarity: (sim_mean * 10000.0).round() / 10000.0,
+        rhat_active_k,
+        mean_ess_active_k,
         q_ind: q_ind_ord,
         populations,
         evanno,
+        puechmaille,
         suggested_k,
+        suggested_k_puechmaille,
+        k1_diagnostic,
+        k1_code,
     }
 }
